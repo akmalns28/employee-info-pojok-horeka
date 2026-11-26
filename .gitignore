@@ -22,3 +22,10 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.env copy
+.env
+.env.*
+.env copy
+.env
+.env.*
+.env copy
