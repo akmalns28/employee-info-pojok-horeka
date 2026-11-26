@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Imports\KaryawanImport;
 use App\Imports\KaryawanImportValidator;
+use App\Models\Departemen;
 use App\Models\Divisi;
 use App\Models\Karyawan;
 use App\Models\Posisi;
+use App\Models\User;
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\PngWriter;
 use Illuminate\Http\Request;
@@ -15,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use ZipArchive;
 
@@ -25,8 +28,13 @@ class KaryawanController extends Controller
      */
     public function index(Request $request)
     {
+        $this->checkPermission('karyawan.view');
+
         $divisi = Divisi::with('departemen')->orderBy('nama_divisi')->get();
-        $posisi = Posisi::orderBy('nama_posisi')->get();
+        $departemen = Departemen::orderBy('departemen')->get();
+        $posisi = Posisi::with('divisi')->orderBy('nama_posisi')->get();
+        $isEmployeeAdmin = $request->user()->hasAnyRole(['admin', 'super admin']);
+        $users = $isEmployeeAdmin ? User::orderBy('email')->get(['uuid', 'email']) : collect();
         $query = Karyawan::with(['divisi.departemen', 'posisi']);
         if ($request->filled('search')) {
             $search = $request->search;
@@ -34,29 +42,29 @@ class KaryawanController extends Controller
                 $q->where('nip', 'like', '%' . $search . '%')
                     ->orWhere('nama_depan', 'like', '%' . $search . '%')
                     ->orWhere('nama_belakang', 'like', '%' . $search . '%')
+                    ->orWhere('no_hp', 'like', '%' . $search . '%')
                     ->orWhere('email', 'like', '%' . $search . '%');
             });
         }
         if ($request->filled('divisi_uuid') && $request->divisi_uuid !== 'all') {
             $query->where('divisi_uuid', $request->divisi_uuid);
         }
-        if ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
+        if ($request->filled('departemen_uuid') && $request->departemen_uuid !== 'all') {
+            $query->whereHas('divisi', fn ($divisions) => $divisions->where('uuid_departemen', $request->departemen_uuid));
+        }
+        if ($request->filled('uuid_posisi') && $request->uuid_posisi !== 'all') {
+            $query->where('uuid_posisi', $request->uuid_posisi);
+        }
+        if (in_array($request->query('status'), ['0', '1'], true)) {
+            $query->where('status', $request->boolean('status'));
         }
         $perPage = (int) $request->get('per_page', 10);
         if (!in_array($perPage, [10, 25, 50, 100])) {
             $perPage = 10;
         }
-        $karyawans = $query->latest()->paginate($perPage)->withQueryString();
-        return view('karyawan.index', compact('karyawans', 'divisi', 'posisi'));
-    }
+        $karyawans = $query->latest()->orderByDesc('id')->paginate($perPage)->withQueryString();
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
+        return view('karyawan.index', compact('karyawans', 'divisi', 'posisi', 'departemen', 'isEmployeeAdmin', 'users'));
     }
 
     /**
@@ -65,78 +73,14 @@ class KaryawanController extends Controller
     public function store(Request $request)
     {
         $this->checkPermission('karyawan.create');
+        $data = $this->employeeData($request);
+        $this->saveEmployee($request, new Karyawan, $data);
 
-        DB::beginTransaction();
-
-        try {
-            $request->validate([
-                'departemen_uuid' => 'nullable|exists:departemens,uuid',
-                'uuid_posisi' => 'nullable|exists:posisis,uuid',
-                'avatar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-                'nip' => 'required|string|max:50|unique:karyawans,nip',
-                'nama_depan' => 'required|string|max:100',
-                'nama_belakang' => 'nullable|string|max:100',
-                'jenis_kelamin' => 'nullable|in:laki-laki,perempuan',
-                'tempat_lahir' => 'nullable|string|max:100',
-                'tgl_lahir' => 'nullable|date',
-                'alamat' => 'nullable|string',
-                'email' => 'required|email|max:100|unique:karyawans,email',
-                'no_hp' => 'nullable|string|max:20|unique:karyawans,no_hp',
-                'status' => 'required|boolean',
-            ]);
-
-            $uuid = (string) Str::uuid();
-            $avatarPath = null;
-
-            if ($request->hasFile('avatar')) {
-                $avatarPath = $request->file('avatar')->store('avatar/karyawan', 'public');
-            }
-
-            $karyawan = Karyawan::create([
-                'uuid' => $uuid,
-                'divisi_uuid' => $request->divisi_uuid,
-                'uuid_posisi' => $request->uuid_posisi,
-                'avatar' => $avatarPath,
-                'nip' => $request->nip,
-                'nama_depan' => $request->nama_depan,
-                'nama_belakang' => $request->nama_belakang,
-                'jenis_kelamin' => $request->jenis_kelamin,
-                'tempat_lahir' => $request->tempat_lahir,
-                'tgl_lahir' => $request->tgl_lahir,
-                'alamat' => $request->alamat,
-                'email' => $request->email,
-                'no_hp' => $request->no_hp,
-                'status' => $request->status,
-            ]);
-
-            $namaSlug = $karyawan->slug_nama;
-
-            $idCardUrl = route('karyawan.idCard', [
-                'nama_lengkap' => $namaSlug,
-            ]);
-
-            $qrCode = new QrCode(data: $idCardUrl, size: 300, margin: 10);
-
-            $writer = new PngWriter();
-            $result = $writer->write($qrCode);
-
-            $qrFileName = 'qrcode/karyawan/' . $namaSlug . '.png';
-
-            Storage::disk('public')->put($qrFileName, $result->getString());
-
-            $karyawan->update([
-                'qr_code' => $qrFileName,
-            ]);
-
-            DB::commit();
-
-            return redirect()->back()->with('success', 'Data berhasil ditambahkan');
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            throw $th;
-        }
+        return $request->expectsJson()
+            ? response()->json(['message' => 'Data berhasil ditambahkan.'], 201)
+            : back()->with('success', 'Data berhasil ditambahkan.');
     }
+
 
     /**
      * Display the specified resource.
@@ -173,7 +117,7 @@ class KaryawanController extends Controller
     public function edit(string $uuid)
     {
         $this->checkPermission('karyawan.edit');
-        $karyawan = Karyawan::where('uuid', $uuid)->firstOrFail();
+        $karyawan = Karyawan::with('posisi.divisi')->where('uuid', $uuid)->firstOrFail();
         return response()->json([
             'uuid' => $karyawan->uuid,
             'nama_depan' => $karyawan->nama_depan,
@@ -186,184 +130,115 @@ class KaryawanController extends Controller
             'tgl_lahir' => $karyawan->tgl_lahir,
             'alamat' => $karyawan->alamat,
             'status' => $karyawan->status,
+            'departemen_uuid' => $karyawan->posisi->divisi->uuid_departemen,
             'divisi_uuid' => $karyawan->divisi_uuid,
             'uuid_posisi' => $karyawan->uuid_posisi,
+            'user_uuid' => $karyawan->user_uuid,
         ]);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, $uuid)
+    public function update(Request $request, string $uuid)
     {
         $this->checkPermission('karyawan.edit');
+        $employee = Karyawan::where('uuid', $uuid)->firstOrFail();
+        $this->saveEmployee($request, $employee, $this->employeeData($request, $employee));
 
-        $karyawan = Karyawan::where('uuid', $uuid)->first();
+        return response()->json(['message' => 'Data karyawan berhasil diperbarui.']);
+    }
 
-        if (!$karyawan) {
-            return response()->json(
-                [
-                    'message' => 'Data karyawan tidak ditemukan.',
-                ],
-                404,
-            );
-        }
-
-        $validated = $request->validate([
-            'divisi_uuid' => 'nullable|exists:divisis,uuid',
-            'uuid_posisi' => 'nullable|exists:posisis,uuid',
-            'avatar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-            'nip' => ['nullable', 'string', 'max:50', Rule::unique('karyawans', 'nip')->ignore($karyawan->id)],
-            'nama_depan' => 'required|string|max:100',
-            'nama_belakang' => 'nullable|string|max:100',
-            'email' => ['required', 'email', 'max:100', Rule::unique('karyawans', 'email')->ignore($karyawan->id)],
-            'no_hp' => 'nullable|string|max:20',
-            'jenis_kelamin' => 'nullable|in:laki-laki,perempuan',
-            'tempat_lahir' => 'nullable|string|max:100',
-            'tgl_lahir' => 'nullable|date',
-            'alamat' => 'nullable|string',
-            'status' => 'required|in:0,1',
+    private function employeeData(Request $request, ?Karyawan $employee = null): array
+    {
+        $id = $employee?->id;
+        $data = $request->validate([
+            'departemen_uuid' => ['required', 'uuid', 'exists:departemens,uuid'],
+            'divisi_uuid' => ['required', 'uuid', 'exists:divisis,uuid'],
+            'uuid_posisi' => ['required', 'uuid', 'exists:posisis,uuid'],
+            'user_uuid' => ['sometimes', 'nullable', 'uuid', 'exists:users,uuid', Rule::unique('karyawans', 'user_uuid')->ignore($id)],
+            'nip' => ['required', 'string', 'max:50', Rule::unique('karyawans', 'nip')->ignore($id)],
+            'nama_depan' => ['required', 'string', 'max:100'],
+            'nama_belakang' => ['nullable', 'string', 'max:100'],
+            'email' => ['required', 'email', 'max:100', Rule::unique('karyawans', 'email')->ignore($id)],
+            'no_hp' => [$employee && $employee->no_hp === null ? 'nullable' : 'required', 'string', 'max:20', Rule::unique('karyawans', 'no_hp')->ignore($id)],
+            'jenis_kelamin' => ['nullable', 'in:laki-laki,perempuan'],
+            'tempat_lahir' => ['nullable', 'string', 'max:100'],
+            'tgl_lahir' => ['nullable', 'date'],
+            'alamat' => ['nullable', 'string'],
+            'status' => ['required', 'boolean'],
+            'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        DB::beginTransaction();
+        $position = Posisi::with('divisi.departemen')->where('uuid', $data['uuid_posisi'])->first();
+        if (! $position || $position->divisi_uuid !== $data['divisi_uuid']
+            || $position->divisi->uuid_departemen !== $data['departemen_uuid']
+        ) {
+            throw ValidationException::withMessages(['uuid_posisi' => 'Posisi harus berada di departemen dan divisi yang dipilih.']);
+        }
+        if ($employee?->uuid_posisi !== $position->uuid && ! $position->hasActiveHierarchy()) {
+            throw ValidationException::withMessages(['uuid_posisi' => 'Pilih posisi, divisi, dan departemen yang aktif.']);
+        }
+
+        $userUuid = $data['user_uuid'] ?? null;
+        if ($userUuid !== null && $userUuid !== $employee?->user_uuid) {
+            $user = User::where('uuid', $userUuid)->first();
+            if (! $user || strcasecmp($user->email, $data['email']) !== 0) {
+                throw ValidationException::withMessages(['user_uuid' => 'Email akun dan karyawan harus sama.']);
+            }
+        }
+
+        unset($data['departemen_uuid'], $data['divisi_uuid'], $data['avatar']);
+
+        return $data;
+    }
+
+    private function saveEmployee(Request $request, Karyawan $employee, array $data): void
+    {
+        $oldAvatar = $employee->avatar;
+        $oldQr = $employee->qr_code;
+        $oldSlug = $employee->slug_nama;
+        $newAvatar = null;
+        $newQr = null;
+        $disk = Storage::disk('public');
 
         try {
-            /*
-        |--------------------------------------------------------------------------
-        | Simpan Slug Nama Lama
-        |--------------------------------------------------------------------------
-        */
-
-            $oldSlug = $karyawan->slug_nama;
-
-            $oldQrPath = $karyawan->qr_code;
-
-            /*
-        |--------------------------------------------------------------------------
-        | Upload Avatar Baru
-        |--------------------------------------------------------------------------
-        */
-
-            if ($request->hasFile('avatar')) {
-                if ($karyawan->avatar && Storage::disk('public')->exists($karyawan->avatar)) {
-                    Storage::disk('public')->delete($karyawan->avatar);
+            DB::transaction(function () use ($request, $employee, $data, $oldSlug, $disk, &$newAvatar, &$newQr) {
+                if ($request->hasFile('avatar')) {
+                    $newAvatar = $request->file('avatar')->store('karyawan/avatar', 'public');
+                    if (! $newAvatar) {
+                        throw new \RuntimeException('Gagal menyimpan foto karyawan.');
+                    }
+                    $data['avatar'] = $newAvatar;
                 }
+                $employee->fill($data)->save();
 
-                $validated['avatar'] = $request->file('avatar')->store('karyawan/avatar', 'public');
-            }
-
-            /*
-        |--------------------------------------------------------------------------
-        | Update Karyawan
-        |--------------------------------------------------------------------------
-        */
-
-            $karyawan->update([
-                'divisi_uuid' => $validated['divisi_uuid'] ?? null,
-                'uuid_posisi' => $validated['uuid_posisi'] ?? null,
-                'avatar' => $validated['avatar'] ?? $karyawan->avatar,
-                'nip' => $validated['nip'] ?? $karyawan->nip,
-                'nama_depan' => $validated['nama_depan'],
-                'nama_belakang' => $validated['nama_belakang'] ?? null,
-                'email' => $validated['email'],
-                'no_hp' => $validated['no_hp'] ?? null,
-                'jenis_kelamin' => $validated['jenis_kelamin'] ?? null,
-                'tempat_lahir' => $validated['tempat_lahir'] ?? null,
-                'tgl_lahir' => $validated['tgl_lahir'] ?? null,
-                'alamat' => $validated['alamat'] ?? null,
-                'status' => $validated['status'],
-            ]);
-
-            /*
-        |--------------------------------------------------------------------------
-        | Refresh Model
-        |--------------------------------------------------------------------------
-        |
-        | Agar accessor nama_lengkap & slug_nama menggunakan data terbaru.
-        |
-        */
-
-            $karyawan->refresh();
-
-            $newSlug = $karyawan->slug_nama;
-
-            /*
-        |--------------------------------------------------------------------------
-        | Jika Nama Berubah -> Regenerate QR
-        |--------------------------------------------------------------------------
-        */
-
-            if ($oldSlug !== $newSlug) {
-                /*
-            | Hapus QR lama
-            */
-
-                if ($oldQrPath && Storage::disk('public')->exists($oldQrPath)) {
-                    Storage::disk('public')->delete($oldQrPath);
+                if (! $employee->qr_code || $oldSlug !== $employee->slug_nama) {
+                    $url = route('karyawan.idCard', [
+                        'nama_lengkap' => $employee->slug_nama ?: $employee->uuid,
+                        'employee' => $employee->uuid,
+                    ]);
+                    $qr = (new PngWriter)->write(new QrCode(data: $url, size: 300, margin: 10));
+                    $newQr = 'qrcode/karyawan/'.$employee->uuid.'/'.Str::uuid().'.png';
+                    if (! $disk->put($newQr, $qr->getString())) {
+                        throw new \RuntimeException('Gagal menyimpan kode QR karyawan.');
+                    }
+                    $employee->update(['qr_code' => $newQr]);
                 }
+            });
+        } catch (\Throwable $exception) {
+            $disk->delete(array_filter([$newAvatar, $newQr]));
+            throw $exception;
+        }
 
-                /*
-            | URL ID Card Baru
-            */
-
-                $idCardUrl = route('karyawan.idCard', [
-                    'nama_lengkap' => $newSlug,
-                ]);
-
-                /*
-            | Generate QR Baru
-            */
-
-                $qrCode = new QrCode(data: $idCardUrl, size: 300, margin: 10);
-
-                $writer = new PngWriter();
-
-                $result = $writer->write($qrCode);
-
-                /*
-            | Path QR Baru
-            */
-
-                $qrFileName = 'qrcode/karyawan/' . $newSlug . '.png';
-
-                Storage::disk('public')->put($qrFileName, $result->getString());
-
-                /*
-            | Update Database
-            */
-
-                $karyawan->update([
-                    'qr_code' => $qrFileName,
-                ]);
-            }
-
-            /*
-        |--------------------------------------------------------------------------
-        | Jika Status Nonaktif
-        |--------------------------------------------------------------------------
-        */
-
-            if ($validated['status'] == 0) {
-                $karyawan->user()?->delete();
-            }
-
-            DB::commit();
-
-            return response()->json([
-                'message' => 'Data karyawan berhasil diperbarui.',
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json(
-                [
-                    'message' => 'Terjadi kesalahan saat memperbarui data.',
-                    'error' => $th->getMessage(),
-                ],
-                500,
-            );
+        if ($newAvatar && $oldAvatar && ! Karyawan::where('avatar', $oldAvatar)->exists()) {
+            $disk->delete($oldAvatar);
+        }
+        if ($newQr && $oldQr && ! Karyawan::where('qr_code', $oldQr)->exists()) {
+            $disk->delete($oldQr);
         }
     }
+
 
     /**
      * Remove the specified resource from storage.
@@ -371,67 +246,50 @@ class KaryawanController extends Controller
     public function destroy(string $uuid)
     {
         $this->checkPermission('karyawan.delete');
+        $this->deleteEmployees([$uuid]);
 
-        try {
-            $karyawan = Karyawan::where('uuid', $uuid)->firstOrFail();
-            $karyawan->delete();
-            $karyawan->user()?->delete();
-
-            return response()->json(['success' => 'Data Berhasil Dihapus'], 200);
-        } catch (\Throwable $th) {
-            throw $th;
-        }
+        return response()->json(['success' => 'Data berhasil dihapus.']);
     }
 
     public function bulkDestroy(Request $request)
     {
         $this->checkPermission('karyawan.delete');
-
         $validated = $request->validate([
             'uuids' => ['required', 'array', 'min:1'],
-            'uuids.*' => ['required', 'uuid', 'exists:karyawans,uuid'],
+            'uuids.*' => ['required', 'uuid', 'distinct', 'exists:karyawans,uuid'],
         ]);
 
-        DB::beginTransaction();
+        $total = $this->deleteEmployees($validated['uuids']);
 
-        try {
-            $karyawans = Karyawan::with('user')->whereIn('uuid', $validated['uuids'])->get();
-
-            $total = $karyawans->count();
-
-            foreach ($karyawans as $karyawan) {
-                $user = $karyawan->user;
-                $karyawan->delete();
-                $user?->delete();
-            }
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => $total . ' data karyawan berhasil dihapus',
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json(
-                [
-                    'success' => false,
-                    'message' => $th->getMessage(),
-                ],
-                500,
-            );
-        }
+        return response()->json(['success' => true, 'message' => $total.' data karyawan berhasil dihapus.']);
     }
 
-    public function idCard(string $nama_lengkap)
+    private function deleteEmployees(array $uuids): int
     {
-        $karyawan = Karyawan::with(['divisi.departemen', 'posisi'])
-            ->get()
-            ->first(function ($karyawan) use ($nama_lengkap) {
-                $namaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
-                return Str::slug($namaLengkap) === $nama_lengkap;
-            });
+        return DB::transaction(function () use ($uuids) {
+            $employees = Karyawan::whereIn('uuid', $uuids)->lockForUpdate()->get();
+            abort_if($employees->count() !== count($uuids), 404);
+
+            if ($employees->contains(fn (Karyawan $employee) => $employee->user_uuid !== null)) {
+                throw ValidationException::withMessages(['user_uuid' => 'Lepaskan akun pengguna sebelum menghapus karyawan.']);
+            }
+
+            return Karyawan::whereKey($employees->modelKeys())->delete();
+        });
+    }
+
+
+    public function idCard(Request $request, string $nama_lengkap)
+    {
+        $this->checkPermission('karyawan.id card');
+        $user = auth()->user();
+        $query = $user->can('karyawan.detail') ? Karyawan::query() : $user->karyawan();
+
+        $query->with(['divisi.departemen', 'posisi']);
+        $employeeUuid = $request->query('employee');
+        $karyawan = is_string($employeeUuid) && Str::isUuid($employeeUuid)
+            ? $query->where('uuid', $employeeUuid)->first()
+            : $query->get()->first(fn (Karyawan $employee) => $employee->slug_nama === $nama_lengkap);
         if (!$karyawan) {
             abort(404, 'Data karyawan tidak ditemukan.');
         }
@@ -595,6 +453,8 @@ class KaryawanController extends Controller
 
     public function exportQrCode(Request $request)
     {
+        $this->checkPermission('karyawan.detail');
+
         $request->validate([
             'selected_nips' => ['required', 'string'],
         ]);
@@ -621,6 +481,8 @@ class KaryawanController extends Controller
 
     public function exportQrCodeZip(Request $request)
     {
+        $this->checkPermission('karyawan.detail');
+
         $request->validate([
             'selected_nips' => ['required', 'string'],
         ]);

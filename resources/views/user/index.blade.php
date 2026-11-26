@@ -243,7 +243,8 @@
                     $('#edit_uuid').val(user.uuid);
                     $('#edit_nama_depan').val(user.nama_depan);
                     $('#edit_nama_belakang').val(user.nama_belakang);
-                    $('#edit_email').val(user.email);
+                    $('#edit_email').val(user.email).prop('readOnly', user.keycloak_linked);
+                    $('#edit_is_active').val(user.is_active ? '1' : '0');
 
                     $('#edit_avatar_preview').attr(
                         'src',
@@ -387,6 +388,15 @@
                                                 <label class="form-label">Email</label>
                                                 <input type="email" id="edit_email" name="email" class="form-control">
                                                 <div class="invalid-feedback" id="error_email"></div>
+                                            </div>
+
+                                            <div class="mb-3">
+                                                <label for="edit_is_active" class="form-label">Status Akun</label>
+                                                <select id="edit_is_active" name="is_active" class="form-select">
+                                                    <option value="1">Aktif</option>
+                                                    <option value="0">Nonaktif</option>
+                                                </select>
+                                                <div class="invalid-feedback" id="error_is_active"></div>
                                             </div>
                                         </div>
                                     </div>

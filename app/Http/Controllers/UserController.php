@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Departemen;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -136,6 +137,7 @@ class UserController extends Controller
     {
         $this->checkPermission('user.edit');
         $user = User::with('roles.permissions', 'permissions')->where('uuid', $id)->firstOrFail();
+        $user->setAttribute('keycloak_linked', $user->keycloak_subject !== null);
 
         return response()->json($user);
     }
@@ -151,7 +153,8 @@ class UserController extends Controller
         $validated = $request->validate([
             'nama_depan' => 'required|string|max:100',
             'nama_belakang' => 'nullable|string|max:100',
-            'email' => 'required|email|max:100|unique:users,email,' . $user->id,
+            'email' => 'required|email|max:254|unique:users,email,' . $user->id,
+            'is_active' => 'sometimes|boolean',
             'avatar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
             'role' => 'nullable|string|exists:roles,name',
             'permissions' => 'nullable|array',
@@ -164,7 +167,7 @@ class UserController extends Controller
             $payload = [
                 'nama_depan' => $validated['nama_depan'],
                 'nama_belakang' => $validated['nama_belakang'] ?? null,
-                'email' => $validated['email'],
+                'email' => $user->keycloak_subject === null ? $validated['email'] : $user->email,
             ];
 
             if ($request->hasFile('avatar')) {
@@ -177,7 +180,14 @@ class UserController extends Controller
 
             $payload['slug'] = Str::slug(trim($validated['nama_depan'] . ' ' . ($validated['nama_belakang'] ?? '')));
 
-            $user->update($payload);
+            $user->fill($payload);
+            if (array_key_exists('is_active', $validated)) {
+                $user->is_active = $validated['is_active'];
+            }
+            if (($validated['role'] ?? null) !== 'admin') {
+                $user->keycloak_bootstrap_admin = false;
+            }
+            $user->save();
             if (!empty($validated['role'])) {
                 $user->syncRoles([$validated['role']]);
             } else {
@@ -209,10 +219,21 @@ class UserController extends Controller
     public function destroy(string $id)
     {
         $this->checkPermission('user.delete');
-        
         $user = User::where('uuid', $id)->firstOrFail();
-        $user->delete();
-        return response()->json(['success' => 'Data Berhasil Dihapus'], 200);
+
+        try {
+            if (! $user->karyawan()->exists()) {
+                $user->delete();
+
+                return response()->json(['success' => 'Data Berhasil Dihapus']);
+            }
+        } catch (QueryException $exception) {
+            if (! $user->karyawan()->exists()) {
+                throw $exception;
+            }
+        }
+
+        return response()->json(['message' => 'Akun tidak dapat dihapus karena terhubung ke karyawan.'], 422);
     }
 
     public function editProfile()

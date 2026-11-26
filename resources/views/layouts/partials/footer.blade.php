@@ -9,7 +9,7 @@
             <div class="col-12 col-lg-auto mt-3 mt-lg-0">
                 <ul class="list-inline list-inline-dots mb-0">
                     <li class="list-inline-item">
-                        Copyright © {{ date('Y') }}
+                        {{ config('app.name') }} &middot; Copyright © {{ date('Y') }}
                         <a href="{{ url('https://www.ptaun.com') }}" class="link-secondary" target="_blank">PT Ari Utsaha Nusantara</a>. All rights reserved.
                     </li>
                     <li class="list-inline-item">

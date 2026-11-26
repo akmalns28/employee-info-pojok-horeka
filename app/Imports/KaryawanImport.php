@@ -2,9 +2,8 @@
 
 namespace App\Imports;
 
-use App\Models\Divisi;
 use App\Models\Karyawan;
-use App\Models\Posisi;
+use App\Services\EmployeeOrganization;
 use Carbon\Carbon;
 use Endroid\QrCode\QrCode;
 use Endroid\QrCode\Writer\PngWriter;
@@ -12,6 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
@@ -26,6 +26,8 @@ class KaryawanImport implements ToCollection, WithHeadingRow
 
     public function collection(Collection $rows)
     {
+        $organization = new EmployeeOrganization;
+
         foreach ($rows as $index => $row) {
             $rowNumber = $index + 2;
 
@@ -51,7 +53,8 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                     'tempat_lahir' => trim((string) ($row['tempat_lahir'] ?? '')),
                     'tgl_lahir' => $tglLahir,
                     'alamat' => trim((string) ($row['alamat'] ?? '')),
-                    'status' => trim((string) ($row['status'] ?? '')),
+                    'status' => strtolower(trim((string) ($row['status'] ?? ''))),
+                    'departemen' => trim((string) ($row['departemen'] ?? '')),
                     'divisi' => trim((string) ($row['divisi'] ?? '')),
                 ];
 
@@ -66,7 +69,8 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                     'tempat_lahir' => 'nullable|string|max:100',
                     'tgl_lahir' => 'nullable|date',
                     'alamat' => 'nullable|string',
-                    'status' => 'nullable',
+                    'status' => 'nullable|in:0,1,aktif,active,nonaktif,inactive',
+                    'departemen' => 'nullable|string|max:100',
                     'divisi' => 'nullable|string|max:100',
                 ]);
 
@@ -78,13 +82,10 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                     continue;
                 }
 
-                $divisi = null;
-                if (!empty($data['divisi'])) {
-                    $divisi = Divisi::whereRaw('LOWER(nama_divisi) = ?', [strtolower($data['divisi'])])->first();
-                }
-                $posisi = null;
-                if (!empty($data['posisi'])) {
-                    $posisi = Posisi::whereRaw('LOWER(nama_posisi) = ?', [strtolower($data['posisi'])])->first();
+                $karyawan = Karyawan::where('nip', $data['nip'])->first();
+                $posisi = $organization->resolveImportPosition($data, $karyawan);
+                if (! $karyawan && $data['no_hp'] === '') {
+                    throw ValidationException::withMessages(['no_hp' => 'No HP wajib diisi untuk karyawan baru.']);
                 }
 
                 $status = 1;
@@ -98,13 +99,12 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                 }
 
                 $payload = [
-                    'divisi_uuid' => $divisi?->uuid,
-                    'uuid_posisi' => $posisi?->uuid,
+                    'uuid_posisi' => $posisi->uuid,
                     'nip' => $data['nip'],
                     'nama_depan' => $data['nama_depan'],
                     'nama_belakang' => $data['nama_belakang'] ?: null,
                     'email' => $data['email'],
-                    'no_hp' => $data['no_hp'] ?: null,
+                    'no_hp' => $data['no_hp'] !== '' ? $data['no_hp'] : $karyawan?->no_hp,
                     'jenis_kelamin' => $data['jenis_kelamin'] ?: null,
                     'tempat_lahir' => $data['tempat_lahir'] ?: null,
                     'tgl_lahir' => $data['tgl_lahir'],
@@ -123,8 +123,6 @@ class KaryawanImport implements ToCollection, WithHeadingRow
 | Tetapi URL QR tidak lagi menggunakan NIP.
 |
 */
-
-                $karyawan = Karyawan::where('nip', $data['nip'])->first();
 
                 if ($karyawan) {
                     /*
@@ -165,30 +163,16 @@ class KaryawanImport implements ToCollection, WithHeadingRow
     |--------------------------------------------------------------------------
     */
 
-                    if ($oldSlug !== $newSlug) {
-                        if ($oldQrPath && Storage::disk('public')->exists($oldQrPath)) {
+                    if ($oldSlug !== $newSlug || ! $karyawan->qr_code) {
+                        $qrPath = $this->generateQrImage($newNamaLengkap, $karyawan->uuid);
+
+                        $karyawan->update([
+                            'qr_code' => $qrPath,
+                        ]);
+
+                        if ($oldQrPath && ! Karyawan::where('qr_code', $oldQrPath)->exists()) {
                             Storage::disk('public')->delete($oldQrPath);
                         }
-
-                        $qrPath = $this->generateQrImage($newNamaLengkap);
-
-                        $karyawan->update([
-                            'qr_code' => $qrPath,
-                        ]);
-                    }
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Jika QR Belum Ada
-    |--------------------------------------------------------------------------
-    */
-
-                    if (!$karyawan->qr_code) {
-                        $qrPath = $this->generateQrImage($newNamaLengkap);
-
-                        $karyawan->update([
-                            'qr_code' => $qrPath,
-                        ]);
                     }
 
                     $this->updateCount++;
@@ -218,7 +202,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
     |--------------------------------------------------------------------------
     */
 
-                    $qrPath = $this->generateQrImage($namaLengkap);
+                    $qrPath = $this->generateQrImage($namaLengkap, $newKaryawan->uuid);
 
                     /*
     |--------------------------------------------------------------------------
@@ -234,6 +218,8 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                 }
 
                 $this->successCount++;
+            } catch (ValidationException $exception) {
+                $this->errors[] = ['row' => $rowNumber, 'messages' => collect($exception->errors())->flatten()->all()];
             } catch (\Throwable $th) {
                 $this->errors[] = [
                     'row' => $rowNumber,
@@ -243,7 +229,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
         }
     }
 
-    private function generateQrImage(string $namaLengkap): string
+    private function generateQrImage(string $namaLengkap, string $employeeUuid): string
     {
         /*
     |--------------------------------------------------------------------------
@@ -251,7 +237,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
     |--------------------------------------------------------------------------
     */
 
-        $folder = 'qrcode/karyawan';
+        $folder = 'qrcode/karyawan/'.$employeeUuid;
 
         /*
     |--------------------------------------------------------------------------
@@ -268,7 +254,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
     |
     */
 
-        $slugNama = Str::slug($namaLengkap);
+        $slugNama = Str::slug($namaLengkap) ?: $employeeUuid;
 
         /*
     |--------------------------------------------------------------------------
@@ -298,6 +284,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
 
         $idCardUrl = route('karyawan.idCard', [
             'nama_lengkap' => $slugNama,
+            'employee' => $employeeUuid,
         ]);
 
         /*

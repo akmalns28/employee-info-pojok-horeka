@@ -13,7 +13,9 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'Pojok Horeka Employee Info'),
+
+    'default_admin_email' => env('DEFAULT_ADMIN_EMAIL'),
 
     /*
     |--------------------------------------------------------------------------

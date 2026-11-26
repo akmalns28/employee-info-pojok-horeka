@@ -8,7 +8,7 @@
         <!-- END NAVBAR TOGGLER -->
         <!-- BEGIN NAVBAR LOGO -->
         <div class="navbar-brand navbar-brand-autodark">
-            <h2 class="mb-0">SIKAUN</h2>
+            <h2 class="mb-0 fs-3 text-center text-wrap">{{ config('app.name') }}</h2>
         </div>
         <!-- END NAVBAR LOGO -->
         <div class="collapse navbar-collapse" id="sidebar-menu">
@@ -16,7 +16,7 @@
             <ul class="navbar-nav pt-lg-3">
 
                 <li class="nav-item {{ Route::is('dashboard') ? 'active' : '' }}">
-                    @haspermission('dashboard.view')
+                    @can('dashboard.view')
                         <a class="nav-link" href="{{ route('dashboard') }}">
                             <span class="nav-link-icon d-md-none d-lg-inline-block">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
@@ -30,13 +30,13 @@
                                 </svg></span>
                             <span class="nav-link-title"> Dashboard </span>
                         </a>
-                    @endhaspermission
+                    @endcan
 
                 </li>
                 @hasanyrole(['super admin', 'admin'])
                     <li
-                        class="nav-item dropdown {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*','posisi.*') ? 'active' : '' }}">
-                        <a class="nav-link dropdown-toggle {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*','posisi.*') ? 'show' : '' }}"
+                        class="nav-item dropdown {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'active' : '' }}">
+                        <a class="nav-link dropdown-toggle {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}"
                             href="#navbar-layout" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button"
                             aria-expanded="false">
                             <span class="nav-link-icon d-md-none d-lg-inline-block">
@@ -52,12 +52,12 @@
                             <span class="nav-link-title">Data Master</span>
                         </a>
                         <div
-                            class="dropdown-menu {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*', 'posisi.*') ? 'show' : '' }}">
+                            class="dropdown-menu {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}">
                             <div class="dropdown-menu-columns">
                                 <div class="dropdown-menu-column">
                                     @php($user = auth()->user())
 
-                                    @if ($user->hasPermissionTo('permission.view') || $user->hasAnyRole(['super admin']))
+                                    @if ($user->can('permission.view'))
 
                                     <a class="dropdown-item {{ Route::is('permission*') ? 'active' : '' }}"
                                             href="{{ route('permissions.index') }}">
@@ -67,21 +67,24 @@
                                     
                                     
 
-                                    @if ($user->hasPermissionTo('role.view') || $user->hasAnyRole(['super admin']))
+                                    @if ($user->can('role.view'))
                                         <a class="dropdown-item {{ Route::is('role*') ? 'active' : '' }}"
                                             href="{{ route('role.index') }}">
                                             Role
                                         </a>
                                     @endif
 
-                                    @if ($user->hasPermissionTo('departemen.view') || $user->hasAnyRole(['super admin', 'admin']))
+                                    <a class="dropdown-item {{ Route::is('divisi.*') ? 'active' : '' }}"
+                                        href="{{ route('divisi.index') }}">Divisi</a>
+
+                                    @if ($user->can('departemen.view'))
                                         <a class="dropdown-item {{ Route::is('departemen*') ? 'active' : '' }}"
                                             href="{{ route('departemen.index') }}">
                                             Departemen
                                         </a>
                                     @endif
 
-                                     @if ($user->hasPermissionTo('posisi.view') || $user->hasAnyRole(['super admin']))
+                                     @if ($user->can('posisi.view'))
 
                                     <a class="dropdown-item {{ Route::is('posisi*') ? 'active' : '' }}"
                                             href="{{ route('posisi.index') }}">
@@ -89,7 +92,7 @@
                                         </a>
                                     @endif
 
-                                    @if ($user->hasPermissionTo('user.view') || $user->hasAnyRole(['super admin', 'admin']))
+                                    @if ($user->can('user.view'))
                                         <a class="dropdown-item {{ Route::is('user*') ? 'active' : '' }}"
                                             href="{{ route('user.index') }}">
                                             User
@@ -103,7 +106,7 @@
 
                 <hr class="my-2">
                 <li class="nav-item {{ Route::is('karyawan.*') ? 'active' : '' }}">
-                    @haspermission('karyawan.view')
+                    @can('karyawan.view')
                         <a class="nav-link" href="{{ route('karyawan.index') }}">
                             <span class="nav-link-icon d-md-none d-lg-inline-block">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
@@ -118,7 +121,7 @@
                                 </svg></span>
                             <span class="nav-link-title"> Karyawan </span>
                         </a>
-                    @endhaspermission
+                    @endcan
 
                 </li>
 

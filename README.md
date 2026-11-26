@@ -7,6 +7,53 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Keycloak SSO
+
+Configure the `KEYCLOAK_*` settings from `.env.example` in the deployment environment.
+Use a confidential OpenID Connect client with Standard Flow, RS256 ID tokens,
+and PKCE S256. Register `KEYCLOAK_REDIRECT_URI` as the exact callback URL
+(`/auth/keycloak/callback`) and the application's `APP_URL` plus `/login` as the
+post-logout redirect. Use HTTPS with `SESSION_SECURE_COOKIE=true` and
+`APP_DEBUG=false` in production. The ID token must identify this client as
+its sole audience and include the verified email claim. Apply the users
+migration before deploying SSO and seed roles and permissions on a fresh database.
+
+Set `DEFAULT_ADMIN_EMAIL` to a verified realm email to bootstrap administrator
+access. If that email already belongs to a local account, link its existing UUID
+to the subject confirmed in Keycloak before signing in:
+
+```sh
+php artisan keycloak:link <local-user-uuid> <keycloak-subject>
+```
+
+The first sign-in to a prelinked account must also match its verified email.
+New non-admin accounts can request access by signing in once. An application
+administrator then assigns a role or permission in the User screen. The same
+screen can deactivate an account. To give an authorized employee access to
+their own ID card, add `--employee=<local-employee-uuid>` to the link command.
+This requires matching emails and preserves existing employee links.
+
+Keycloak may ask users to confirm SSO logout.
+[Keycloak logout documentation](https://www.keycloak.org/securing-apps/oidc-layers)
+
+## Organization and employees
+
+The organization migration retains existing UUIDs, employee numbers (`nip`),
+and profile fields. Pause organization and employee writes while applying it
+so the previous application version cannot add records during backfill.
+A legacy position used across divisions keeps its original
+UUID in one division and gets a copy in each other division that used it.
+Unassigned records stay visible under inactive **Belum Ditentukan** entries
+until an administrator assigns them. Missing employee numbers receive a
+`LEGACY-` identifier. Duplicate user links keep the email-matching employee
+where possible. The other rows retain the previous UUID in `legacy_user_uuid`.
+The migration runs forward only because reversing scoped positions can lose
+organization assignments.
+
+Employee spreadsheet imports accept names or codes in the `posisi` and `divisi`
+columns. Add a `departemen` column when those values match more than one
+hierarchy. Format spreadsheet NIP cells as text to preserve leading zeros.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

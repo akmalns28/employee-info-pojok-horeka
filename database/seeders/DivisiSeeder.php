@@ -28,7 +28,7 @@ class DivisiSeeder extends Seeder
         foreach ($data as $namaDepartemen => $divisis) {
             $departemen = Departemen::where('departemen', $namaDepartemen)->firstOrFail();
 
-            foreach ($divisis as $namaDivisi) {
+            foreach ($divisis as $index => $namaDivisi) {
                 Divisi::firstOrCreate(
                     [
                         'uuid_departemen' => $departemen->uuid,
@@ -36,6 +36,7 @@ class DivisiSeeder extends Seeder
                     ],
                     [
                         'uuid' => (string) Str::uuid(),
+                        'kode_divisi' => 'SEED-'.($index + 1),
                     ],
                 );
             }

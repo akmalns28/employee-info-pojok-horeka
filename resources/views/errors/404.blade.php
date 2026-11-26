@@ -7,7 +7,8 @@
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-    <title>404 - Page Not Found</title>
+    <title>404 - Page Not Found | {{ config('app.name') }}</title>
+    @include('layouts.partials.branding-meta')
 </head>
 
 <body>

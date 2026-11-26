@@ -2,13 +2,13 @@
 
 namespace App\Imports;
 
-use App\Models\Divisi;
 use App\Models\Karyawan;
-use App\Models\Posisi;
+use App\Services\EmployeeOrganization;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
@@ -30,6 +30,8 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
 
     public function collection(Collection $rows)
     {
+        $organization = new EmployeeOrganization;
+
         $this->totalRows = $rows->count();
 
         foreach ($rows as $index => $row) {
@@ -86,6 +88,7 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
                 'tgl_lahir' => $tglLahir,
                 'alamat' => trim((string) ($row['alamat'] ?? '')),
                 'status' => trim((string) ($row['status'] ?? '')),
+                'departemen' => trim((string) ($row['departemen'] ?? '')),
                 'divisi' => trim((string) ($row['divisi'] ?? '')),
             ];
 
@@ -107,6 +110,7 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
                 'tgl_lahir' => 'nullable|date',
                 'alamat' => 'nullable|string',
                 'status' => 'nullable',
+                'departemen' => 'nullable|string|max:100',
                 'divisi' => 'nullable|string|max:100',
             ]);
 
@@ -203,24 +207,13 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
             |--------------------------------------------------------------------------
             */
 
-            $divisi = null;
-            if (!empty($data['divisi'])) {
-                $divisi = Divisi::whereRaw('LOWER(nama_divisi) = ?', [strtolower($data['divisi'])])->first();
-                if (!$divisi) {
-                    $rowErrors[] = 'Divisi "' . $data['divisi'] . '" tidak ditemukan di database.';
-                }
-            } else {
-                $rowWarnings[] = 'Divisi kosong.';
+            try {
+                $organization->resolveImportPosition($data, $existingKaryawan);
+            } catch (ValidationException $exception) {
+                $rowErrors = [...$rowErrors, ...collect($exception->errors())->flatten()->all()];
             }
-
-            $posisi = null;
-            if (!empty($data['posisi'])) {
-                $posisi = Posisi::whereRaw('LOWER(nama_posisi) = ?', [strtolower($data['posisi'])])->first();
-                if (!$posisi) {
-                    $rowErrors[] = 'Posisi "' . $data['posisi'] . '" tidak ditemukan di database.';
-                }
-            } else {
-                $rowWarnings[] = 'Posisi kosong.';
+            if (! $existingKaryawan && $data['no_hp'] === '') {
+                $rowErrors[] = 'No HP wajib diisi untuk karyawan baru.';
             }
 
             /*

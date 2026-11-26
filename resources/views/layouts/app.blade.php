@@ -6,8 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <title>@yield('title', 'Dashboard')</title>
-    <link rel="icon" type="image/png" href="{{ asset('assets/static/icon/favicon.png') }}">
+    <title>@yield('title', 'Dashboard') | {{ config('app.name') }}</title>
+    @include('layouts.partials.branding-meta')
 
     @include('layouts.partials.styles')
     @vite(['resources/css/app.css', 'resources/js/app.js'])

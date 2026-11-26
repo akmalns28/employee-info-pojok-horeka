@@ -10,6 +10,13 @@
     Karyawan
 @endsection
 
+@if ($isEmployeeAdmin)
+    @section('header actions')
+        <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modal-import">Import Excel</button>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-tambah">Buat</button>
+    @endsection
+@endif
+
 @push('styles')
     <style>
         .export-check-wrapper {
@@ -30,13 +37,13 @@
 @endpush
 
 @section('content')
-    <form id="filterForm">
+    <form id="filterForm" method="GET">
         <div class="row">
             <div class="col-md-4">
                 <div class="mb-3">
                     <label class="form-label">Cari</label>
                     <div class="input-icon">
-                        <input type="text" id="search" class="form-control" placeholder="Cari NIP, Nama, Email">
+                        <input type="search" id="search" name="search" class="form-control" value="{{ request()->string('search') }}" placeholder="Cari NIP, Nama, Email">
                         <span class="input-icon-addon">
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
                                 fill="none" stroke="currentColor" stroke-width="2">
@@ -48,34 +55,60 @@
                 </div>
             </div>
 
-            <div class="col-md-2">
+            <div class="col-md-4 col-xl-2">
+                <div class="mb-3">
+                    <label for="departemen_uuid" class="form-label">Departemen</label>
+                    <select id="departemen_uuid" name="departemen_uuid" class="form-select">
+                        <option value="all">Semua</option>
+                        @foreach ($departemen as $item)
+                            <option value="{{ $item->uuid }}" @selected(request('departemen_uuid') === $item->uuid)>{{ $item->departemen }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
+            <div class="col-md-4 col-xl-2">
                 <div class="mb-3">
                     <label class="form-label">Divisi</label>
-                    <select id="divisi_uuid" class="form-select">
+                    <select id="divisi_uuid" name="divisi_uuid" class="form-select">
                         <option value="all">Semua</option>
                         @foreach ($divisi as $item)
-                            <option value="{{ $item->uuid }}">{{ $item->departemen?->departemen ?? '-' }} -
+                            <option value="{{ $item->uuid }}" @selected(request('divisi_uuid') === $item->uuid)>{{ $item->departemen?->departemen ?? '-' }} -
                                 {{ $item->nama_divisi }}</option>
                         @endforeach
                     </select>
                 </div>
             </div>
 
-            <div class="col-md-2">
+            <div class="col-md-4 col-xl-2">
                 <div class="mb-3">
-                    <label class="form-label">Status</label>
-                    <select id="status" class="form-select">
+                    <label for="uuid_posisi" class="form-label">Posisi</label>
+                    <select id="uuid_posisi" name="uuid_posisi" class="form-select">
                         <option value="all">Semua</option>
-                        <option value="1">Aktif</option>
-                        <option value="0">Nonaktif</option>
+                        @foreach ($posisi as $item)
+                            <option value="{{ $item->uuid }}" @selected(request('uuid_posisi') === $item->uuid)>
+                                {{ $item->divisi->nama_divisi }} · {{ $item->nama_posisi }}
+                            </option>
+                        @endforeach
                     </select>
                 </div>
             </div>
 
-            <div class="col-md-2">
+            <div class="col-md-4 col-xl-1">
+                <div class="mb-3">
+                    <label class="form-label">Status</label>
+                    <select id="status" name="status" class="form-select">
+                        <option value="all">Semua</option>
+                        <option value="1" @selected(request('status') === '1')>Aktif</option>
+                        <option value="0" @selected(request('status') === '0')>Nonaktif</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="col-md-4 col-xl-1">
                 <div class="mb-3">
                     <label class="form-label">Tampilkan</label>
-                    <select id="per_page" class="form-select">
+                    <select id="per_page" name="per_page" class="form-select">
                         <option value="10" {{ request('per_page', 10) == 10 ? 'selected' : '' }}>10</option>
                         <option value="25" {{ request('per_page') == 25 ? 'selected' : '' }}>25</option>
                         <option value="50" {{ request('per_page') == 50 ? 'selected' : '' }}>50</option>
@@ -88,8 +121,8 @@
 
     @php
         $permissions = auth()->user()->getAllPermissions()->pluck('name');
-        $hasExportQrCodePermission = $permissions->contains(fn($name) => str_contains($name, 'export qr code'));
-        $hasDeletePermission = auth()->user()->can('karyawan.delete');
+        $hasExportQrCodePermission = $isEmployeeAdmin || $permissions->contains(fn($name) => str_contains($name, 'export qr code'));
+        $hasDeletePermission = $isEmployeeAdmin;
         $hasSelectionPermission = $hasExportQrCodePermission || $hasDeletePermission;
     @endphp
 
@@ -156,7 +189,7 @@
 
                         <div class="d-flex">
                             @haspermission('karyawan.id card')
-                                <a href="{{ route('karyawan.idCard', $karyawan->slug_nama) }}" target="_blank"
+                                <a href="{{ route('karyawan.idCard', ['nama_lengkap' => $karyawan->slug_nama ?: $karyawan->uuid, 'employee' => $karyawan->uuid]) }}" target="_blank"
                                     class="card-btn d-flex align-items-center text-decoration-none">
                                     <i class="ti ti-id me-1"></i>ID Card
                                 </a>
@@ -176,18 +209,18 @@
                                             <i class="ti ti-info-circle me-2"></i>Detail
                                         </button>
                                     @endhaspermission
-                                    @haspermission('karyawan.edit')
+                                    @if ($isEmployeeAdmin)
                                         <button type="button" class="dropdown-item edit-button"
                                             data-uuid="{{ $karyawan->uuid }}">
                                             <i class="ti ti-pencil me-2"></i>Edit
                                         </button>
-                                    @endhaspermission
-                                    @haspermission('karyawan.delete')
+                                    @endif
+                                    @if ($isEmployeeAdmin)
                                         <button type="button" class="dropdown-item delete-button"
                                             data-uuid="{{ $karyawan->uuid }}">
                                             <i class="ti ti-trash me-2"></i>Delete
                                         </button>
-                                    @endhaspermission
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -213,10 +246,10 @@
 @push('scripts')
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 
-    @if ($errors->has('file'))
+    @if ($isEmployeeAdmin && $errors->any())
         <script>
             document.addEventListener("DOMContentLoaded", function() {
-                new bootstrap.Modal(document.getElementById('modal-import')).show();
+                $(@js($errors->has('file') ? '#modal-import' : '#modal-tambah')).modal('show');
             });
         </script>
     @endif
@@ -225,7 +258,8 @@
         $(document).ready(function() {
             let selectedNips = [],
                 selectedUuids = [],
-                typingTimer = null;
+                typingTimer = null,
+                filterRequest = null;
             const bulkDeleteUrl = @json(route('karyawan.bulkDestroy'));
 
             function syncSelectedInput() {
@@ -243,21 +277,20 @@
             }
 
             function loadData() {
-                $.ajax({
+                const filters = $('#filterForm').serialize();
+                filterRequest?.abort();
+                filterRequest = $.ajax({
                     url: "{{ route('karyawan.index') }}",
                     type: "GET",
-                    data: {
-                        search: $('#search').val().trim(),
-                        divisi_uuid: $('#divisi_uuid').val(),
-                        status: $('#status').val(),
-                        per_page: $('#per_page').val()
-                    },
+                    data: filters,
                     success: function(response) {
                         const html = $(response).find('#karyawan-container').html();
                         $('#karyawan-container').html(html);
                         refreshCheckedState();
+                        history.replaceState(null, '', `?${filters}`);
                     },
-                    error: function(xhr) {
+                    error: function(xhr, status) {
+                        if (status === 'abort') return;
                         console.error('Filter karyawan gagal:', xhr.responseText);
                     }
                 });
@@ -359,7 +392,12 @@
                 typingTimer = setTimeout(loadData, 500);
             });
 
-            $('#divisi_uuid,#status,#per_page').on('change', loadData);
+            $('#filterForm').on('submit', function(event) {
+                event.preventDefault();
+                clearTimeout(typingTimer);
+                loadData();
+            });
+            $('#filterForm select').on('change', loadData);
             refreshCheckedState();
         });
     </script>
@@ -370,6 +408,47 @@
         const updateUrlTemplate = @json(route('karyawan.update', ':uuid'));
         const destroyUrlTemplate = @json(route('karyawan.destroy', ':uuid'));
 
+        const employeeDepartments = @js($departemen);
+        const employeeDivisions = @js($divisi);
+        const employeePositions = @js($posisi);
+
+        function setupEmployeeHierarchy(form, current, preserveExisting = false) {
+            const department = form.elements.departemen_uuid;
+            const division = form.elements.divisi_uuid;
+            const position = form.elements.uuid_posisi;
+
+            function populate(select, items, labelKey, value, placeholder) {
+                select.replaceChildren(new Option(placeholder, ''));
+                items.forEach(item => select.add(new Option(
+                    item[labelKey] + (item.is_active ? '' : ' (Nonaktif)'), item.uuid
+                )));
+                select.value = value ?? '';
+                if (select.selectedIndex === -1) select.selectedIndex = 0;
+            }
+
+            function populatePositions(value = '') {
+                const activeParent = employeeDepartments.some(item => item.uuid === department.value && item.is_active)
+                    && employeeDivisions.some(item => item.uuid === division.value && item.is_active);
+                populate(position, employeePositions.filter(item => item.divisi_uuid === division.value
+                    && ((activeParent && item.is_active) || (preserveExisting && item.uuid === current.uuid_posisi))),
+                    'nama_posisi', value, 'Pilih Posisi');
+            }
+
+            function populateDivisions(value = '', positionValue = '') {
+                const activeDepartment = employeeDepartments.some(item => item.uuid === department.value && item.is_active);
+                populate(division, employeeDivisions.filter(item => item.uuid_departemen === department.value
+                    && ((activeDepartment && item.is_active) || (preserveExisting && item.uuid === current.divisi_uuid))),
+                    'nama_divisi', value, 'Pilih Divisi');
+                populatePositions(positionValue);
+            }
+
+            populate(department, employeeDepartments.filter(item => item.is_active || (preserveExisting && item.uuid === current.departemen_uuid)),
+                'departemen', current.departemen_uuid, 'Pilih Departemen');
+            populateDivisions(current.divisi_uuid, current.uuid_posisi);
+            department.onchange = () => populateDivisions();
+            division.onchange = () => populatePositions();
+        }
+
         $.ajaxSetup({
             headers: {
                 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
@@ -377,6 +456,13 @@
         });
 
         $(document).ready(function() {
+            const createForm = document.getElementById('newEmployeeForm');
+            if (createForm) {
+                setupEmployeeHierarchy(createForm, Object.fromEntries(
+                    ['departemen_uuid', 'divisi_uuid', 'uuid_posisi'].map(name => [name, createForm.elements[name].dataset.selection])
+                ));
+            }
+
             $(document).on('click', '.detail-button', function() {
                 let nip = $(this).data('nip'),
                     url = showUrlTemplate.replace(':nip', nip);
@@ -445,9 +531,9 @@
                         $('#edit_tempat_lahir').val(res.tempat_lahir ?? '');
                         $('#edit_tgl_lahir').val(res.tgl_lahir ?? '');
                         $('#edit_alamat').val(res.alamat ?? '');
-                        $('#edit_status').val(res.status ?? '1');
-                        $('#edit_divisi_uuid').val(res.divisi_uuid ?? '');
-                        $('#edit_uuid_posisi').val(res.uuid_posisi ?? '');
+                        $('#edit_status').val(res.status ? '1' : '0');
+                        $('#edit_user_uuid').val(res.user_uuid ?? '');
+                        setupEmployeeHierarchy(document.getElementById('editForm'), res, true);
                         $('#modal-edit').modal('show');
                     },
                     error: function(xhr) {
@@ -543,6 +629,7 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const formImport = document.getElementById('form-import-karyawan');
+            if (!formImport) return;
             const fileInput = document.getElementById('import-file');
             const btnTest = document.getElementById('btn-test-import');
             const btnImport = document.getElementById('btn-import-karyawan');
@@ -753,6 +840,7 @@
 
 @push('modal')
 
+    @if ($isEmployeeAdmin)
     <div class="modal modal-blur fade" id="modal-import" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg" role="document">
             <form id="form-import-karyawan" action="{{ route('karyawan.import') }}" method="POST"
@@ -815,7 +903,7 @@
     <div class="modal modal-blur fade" id="modal-tambah" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-xl" role="document">
             <div class="modal-content">
-                <form action="{{ route('karyawan.store') }}" method="POST" enctype="multipart/form-data">
+                <form id="newEmployeeForm" action="{{ route('karyawan.store') }}" method="POST" enctype="multipart/form-data">
                     @csrf
                     <div class="modal-header">
                         <h5 class="modal-title">Karyawan Baru</h5>
@@ -824,42 +912,12 @@
 
                     <div class="modal-body">
                         <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Divisi</label>
-                                <select class="form-select" name="divisi_uuid">
-                                    <option value="">-- Pilih Divisi --</option>
-                                    @foreach ($divisi as $item)
-                                        <option value="{{ $item->uuid }}"
-                                            {{ old('divisi_uuid') == $item->uuid ? 'selected' : '' }}>
-                                            {{ $item->departemen?->departemen ?? '-' }} - {{ $item->nama_divisi }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                                @error('divisi_uuid')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Posisi</label>
-                                <select class="form-select" name="uuid_posisi">
-                                    <option value="">-- Pilih Posisi --</option>
-                                    @foreach ($posisi as $pos)
-                                        <option value="{{ $pos->uuid }}"
-                                            {{ old('uuid_posisi') == $pos->uuid ? 'selected' : '' }}>
-                                            {{ $pos->nama_posisi }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                                @error('uuid_posisi')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
+                            @include('karyawan.hierarchy-fields', ['editing' => false])
 
                             <div class="col-md-6 mb-3">
                                 <label class="form-label">NIP</label>
                                 <input type="text" class="form-control" name="nip" value="{{ old('nip') }}"
-                                    placeholder="Masukkan NIP">
+                                    placeholder="Masukkan NIP" required>
                                 @error('nip')
                                     <small class="text-danger">{{ $message }}</small>
                                 @enderror
@@ -985,28 +1043,7 @@
                                 <small class="text-danger" id="edit_avatar_error"></small>
                             </div>
 
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Divisi</label>
-                                <select id="edit_divisi_uuid" name="divisi_uuid" class="form-select">
-                                    <option value="">-- Pilih Divisi --</option>
-                                    @foreach ($divisi as $item)
-                                        <option value="{{ $item->uuid }}">{{ $item->departemen?->departemen ?? '-' }} -
-                                            {{ $item->nama_divisi }}</option>
-                                    @endforeach
-                                </select>
-                                <small class="text-danger" id="edit_divisi_uuid_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Posisi</label>
-                                <select id="edit_uuid_posisi" name="uuid_posisi" class="form-select">
-                                    <option value="">-- Pilih Posisi --</option>
-                                    @foreach ($posisi as $pos)
-                                        <option value="{{ $pos->uuid }}">{{ $pos->nama_posisi }}</option>
-                                    @endforeach
-                                </select>
-                                <small class="text-danger" id="edit_uuid_posisi_error"></small>
-                            </div>
+                            @include('karyawan.hierarchy-fields', ['editing' => true])
 
                             <div class="col-md-6 mb-3">
                                 <label class="form-label">NIP</label>
@@ -1045,7 +1082,7 @@
 
                             <div class="col-md-6 mb-3">
                                 <label class="form-label">No HP</label>
-                                <input type="text" id="edit_no_hp" name="no_hp" class="form-control">
+                                <input type="tel" id="edit_no_hp" name="no_hp" class="form-control" maxlength="20">
                                 <small class="text-danger" id="edit_no_hp_error"></small>
                             </div>
 
@@ -1086,6 +1123,8 @@
             </form>
         </div>
     </div>
+
+    @endif
 
     <div class="modal modal-blur fade" id="modal-detail" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered" role="document">

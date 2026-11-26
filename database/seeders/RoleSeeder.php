@@ -13,9 +13,9 @@ class RoleSeeder extends Seeder
      */
     public function run(): void
     {
-        $superAdmin = Role::create(['name' => 'super admin']);
-        $admin = Role::create(['name' => 'admin']);
-        $user = Role::create(['name' => 'user']);
+        $superAdmin = Role::findOrCreate('super admin', 'web');
+        $admin = Role::findOrCreate('admin', 'web');
+        $user = Role::findOrCreate('user', 'web');
 
         // Ambil semua permission
         $permissions = Permission::all();

@@ -3,8 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>Export QR Code Karyawan</title>
+    <title>Export QR Code Karyawan | {{ config('app.name') }}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    @include('layouts.partials.branding-meta')
 
     <style>
         body {

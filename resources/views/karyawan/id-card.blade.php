@@ -7,10 +7,10 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
 
-    <link rel="icon" type="image/png" href="{{ asset('assets/static/icon/favicon.png') }}">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
 
-    <title>Informasi Karyawan</title>
+    <title>Informasi Karyawan | {{ config('app.name') }}</title>
+    @include('layouts.partials.branding-meta')
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
@@ -288,7 +288,7 @@
 
         <div class="mini-header">
             <div class="mini-header-title">
-                Informasi Karyawan
+                {{ config('app.name') }}
             </div>
 
             @auth

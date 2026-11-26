@@ -2,13 +2,20 @@
     <div class="container-xl">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <div class="page-pretitle">@yield('sub header')</div>
+                <div class="page-pretitle">
+                    {{ config('app.name') }}
+                    @hasSection('sub header')
+                        &middot; @yield('sub header')
+                    @endif
+                </div>
                 <h2 class="page-title">@yield('header')</h2>
             </div>
 
             <div class="col-auto ms-auto d-print-none">
                 <div class="btn-list">
-
+                    @hasSection('header actions')
+                        @yield('header actions')
+                    @else
                     <button
                         class="btn ms-1 btn-sm btn-secondary {{ Route::is('karyawan.*', 'dashboard') ? 'd-none' : 'd-block' }}"
                         id="refreshData">
@@ -30,7 +37,7 @@
                             ->contains(fn($name) => str_contains($name, 'import'));
                     @endphp
 
-                    @if ($hasImportPermission)
+                    @if ($hasImportPermission && (!Route::is('karyawan.*') || auth()->user()->hasAnyRole(['admin', 'super admin'])))
                         <button type="button"
                             class="btn btn-success {{ Route::is('karyawan.*') ? 'd-block' : 'd-none' }}"
                             data-bs-toggle="modal" data-bs-target="#modal-import">
@@ -46,7 +53,7 @@
                             ->contains(fn($name) => str_contains($name, 'create'));
                     @endphp
 
-                    @if ($hasCreatePermission)
+                    @if ($hasCreatePermission && (!Route::is('karyawan.*') || auth()->user()->hasAnyRole(['admin', 'super admin'])))
                         <a href="#"
                             class="btn btn-primary btn-5 {{ Route::is('user.*', 'dashboard') ? 'd-none' : 'd-block' }}"
                             data-bs-toggle="modal" data-bs-target="#modal-tambah">
@@ -60,7 +67,7 @@
                             Buat
                         </a>
                     @endif
-
+                    @endif
                 </div>
             </div>
         </div>

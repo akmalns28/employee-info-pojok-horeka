@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Departemen extends Model
 {
@@ -13,23 +14,16 @@ class Departemen extends Model
         'uuid',
         'kode_departemen',
         'departemen',
+        'is_active',
     ];
 
-    public function divisis()
+    protected function casts(): array
     {
-        return $this->hasMany(
-            Divisi::class,
-            'uuid_departemen',
-            'uuid'
-        );
+        return ['is_active' => 'boolean'];
     }
 
-    public function karyawans()
+    public function divisis(): HasMany
     {
-        return $this->hasMany(
-            Karyawan::class,
-            'departemen_uuid',
-            'uuid'
-        );
+        return $this->hasMany(Divisi::class, 'uuid_departemen', 'uuid');
     }
 }

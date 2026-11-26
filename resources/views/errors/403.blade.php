@@ -7,7 +7,8 @@
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <title>403 - Forbidden</title>
+    <title>403 - Forbidden | {{ config('app.name') }}</title>
+    @include('layouts.partials.branding-meta')
 </head>
 
 <body>

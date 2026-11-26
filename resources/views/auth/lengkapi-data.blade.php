@@ -6,7 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <title>Lengkapi Data</title>
+    <title>Lengkapi Data | {{ config('app.name') }}</title>
+    @include('layouts.partials.branding-meta')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
@@ -15,6 +16,7 @@
         <div class="container container-tight py-4">
             <div class="text-center mb-4">
                 <div class="navbar-brand navbar-brand-autodark">
+                    {{ config('app.name') }}
                 </div>
             </div>
 

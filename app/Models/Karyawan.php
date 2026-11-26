@@ -14,6 +14,15 @@ class Karyawan extends Model
 
     protected $fillable = ['uuid', 'user_uuid', 'uuid_posisi', 'divisi_uuid', 'avatar', 'nip', 'qr_code', 'nama_depan', 'nama_belakang', 'email', 'no_hp', 'jenis_kelamin', 'tempat_lahir', 'tgl_lahir', 'alamat', 'status'];
 
+    protected static function booted(): void
+    {
+        static::saving(function (Karyawan $employee) {
+            if ($employee->isDirty('uuid_posisi')) {
+                $employee->divisi_uuid = $employee->posisi()->value('divisi_uuid');
+            }
+        });
+    }
+
     protected function namaLengkap(): Attribute
     {
         return Attribute::make(get: fn() => trim(($this->nama_depan ?? '') . ' ' . ($this->nama_belakang ?? '')));
@@ -24,9 +33,14 @@ class Karyawan extends Model
         return Attribute::make(get: fn() => Str::slug($this->nama_lengkap));
     }
 
-    public function user()
+    protected function casts(): array
     {
-        return $this->belongsTo(User::class, 'user_uuid');
+        return ['status' => 'boolean'];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_uuid', 'uuid');
     }
 
     public function divisi(): BelongsTo
