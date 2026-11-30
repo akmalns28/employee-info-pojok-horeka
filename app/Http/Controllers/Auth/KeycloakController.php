@@ -25,22 +25,9 @@ class KeycloakController extends Controller
 
     public function redirect(Request $request): RedirectResponse
     {
-        $challenge = [
-            'state' => Str::random(64),
-            'nonce' => Str::random(64),
-            'verifier' => Str::random(64),
-            'expires' => time() + 600,
-        ];
+        $request->session()->forget('keycloak.challenge');
 
-        try {
-            $url = $this->keycloak->authorizationUrl($challenge['state'], $challenge['nonce'], $challenge['verifier']);
-        } catch (RuntimeException) {
-            return $this->loginError('Login SSO belum tersedia.');
-        }
-
-        $request->session()->put('keycloak.challenge', $challenge);
-
-        return $this->privateRedirect(redirect()->away($url));
+        return $this->startLogin($request);
     }
 
     public function callback(Request $request, KeycloakAccounts $accounts): RedirectResponse
@@ -49,31 +36,32 @@ class KeycloakController extends Controller
         $state = $request->query('state');
         $code = $request->query('code');
 
-        if (! is_array($challenge) || $challenge['expires'] <= time()
-            || ! is_string($state) || ! hash_equals($challenge['state'], $state)
-            || ! is_string($code) || $code === '' || $request->query->has('error')
-        ) {
+        if (! is_array($challenge) || ! is_string($state) || ! hash_equals($challenge['state'], $state)) {
             return $this->loginError('Sesi login SSO tidak valid atau telah berakhir.');
+        }
+
+        if ($challenge['expires'] <= time() || ! is_string($code) || $code === '' || $request->query->has('error')) {
+            return $this->retryLogin($request, $challenge, 'Sesi login SSO tidak valid atau telah berakhir.');
         }
 
         try {
             if ($request->query->has('iss') && $request->query('iss') !== $this->keycloak->issuer()) {
-                return $this->loginError('Login SSO gagal diverifikasi.');
+                return $this->retryLogin($request, $challenge, 'Login SSO gagal diverifikasi.');
             }
 
             $identity = $this->keycloak->authenticate($code, $challenge['nonce'], $challenge['verifier']);
         } catch (RuntimeException) {
-            return $this->loginError('Login SSO gagal diverifikasi.');
+            return $this->retryLogin($request, $challenge, 'Login SSO gagal diverifikasi.');
         }
 
         try {
             $user = $accounts->synchronize($identity);
         } catch (AuthorizationException|UniqueConstraintViolationException) {
-            return $this->loginError('Akun ini tidak dapat mengakses aplikasi. Hubungi administrator.');
+            return $this->retryLogin($request, $challenge, 'Akun ini tidak dapat mengakses aplikasi. Hubungi administrator.');
         }
 
         if (! $user->hasApplicationAccess()) {
-            return $this->loginError('Akun ini belum memiliki akses aplikasi. Hubungi administrator.');
+            return $this->retryLogin($request, $challenge, 'Akun ini belum memiliki akses aplikasi. Hubungi administrator.');
         }
 
         Auth::login($user);
@@ -102,6 +90,41 @@ class KeycloakController extends Controller
         }
 
         return $this->privateRedirect(redirect()->route('login'));
+    }
+
+    private function startLogin(Request $request, bool $retry = false): RedirectResponse
+    {
+        $challenge = [
+            'state' => Str::random(64),
+            'nonce' => Str::random(64),
+            'verifier' => Str::random(64),
+            'expires' => time() + 600,
+            'retry' => $retry,
+        ];
+
+        try {
+            $url = $this->keycloak->authorizationUrl(
+                $challenge['state'], $challenge['nonce'], $challenge['verifier'], reauthenticate: $retry,
+            );
+        } catch (RuntimeException) {
+            return $this->loginError('Login SSO belum tersedia.');
+        }
+
+        $request->session()->put('keycloak.challenge', $challenge);
+
+        return $this->privateRedirect(redirect()->away($url));
+    }
+
+    private function retryLogin(Request $request, array $challenge, string $message): RedirectResponse
+    {
+        $request->session()->regenerateToken();
+
+        // A repeated provider or authorization failure ends the automatic retry.
+        if ($challenge['retry'] ?? false) {
+            return $this->loginError($message);
+        }
+
+        return $this->startLogin($request, retry: true);
     }
 
     private function loginError(string $message): RedirectResponse

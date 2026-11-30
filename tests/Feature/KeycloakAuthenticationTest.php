@@ -85,6 +85,7 @@ class KeycloakAuthenticationTest extends TestCase
         $this->assertSame(self::REDIRECT_URI, $query['redirect_uri']);
         $this->assertSame('S256', $query['code_challenge_method']);
         $this->assertSame('openid email profile', $query['scope']);
+        $this->assertArrayNotHasKey('prompt', $query);
         $this->assertSame(JWT::urlsafeB64Encode(hash('sha256', $verifier, true)), $query['code_challenge']);
         $this->assertArrayNotHasKey('client_secret', $query);
 
@@ -124,13 +125,20 @@ class KeycloakAuthenticationTest extends TestCase
     {
         $this->seed(PermissionSeeder::class);
 
-        $this->completeSso($this->startSso(), ['realm_access' => ['roles' => ['admin']]])->assertRedirect(route('login'));
+        $initial = $this->startSso();
+        $initialCsrfToken = session()->token();
+        $retry = $this->assertSsoRetry($this->completeSso($initial, ['realm_access' => ['roles' => ['admin']]]));
+
+        foreach (['state', 'nonce', 'code_challenge'] as $key) {
+            $this->assertNotSame($initial[$key], $retry[$key]);
+        }
+        $this->assertNotSame($initialCsrfToken, session()->token());
         $this->assertGuest();
         $user = User::sole();
         $this->assertFalse($user->hasApplicationAccess());
 
         $user->givePermissionTo(['dashboard.view', 'user.view']);
-        $this->completeSso($this->startSso(), ['given_name' => 'Updated', 'email' => 'updated@example.test'])
+        $this->completeSso($retry, ['given_name' => 'Updated', 'email' => 'updated@example.test'])
             ->assertRedirect(route('home'));
 
         $this->assertAuthenticatedAs($user);
@@ -157,12 +165,12 @@ class KeycloakAuthenticationTest extends TestCase
             'password' => 'test-password',
         ]);
 
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL]));
         $this->assertGuest();
         $this->assertNull($existing->fresh()->keycloak_subject);
 
         $this->artisan('keycloak:link', ['user' => $existing->uuid, 'subject' => 'subject-1'])->assertSuccessful();
-        $this->completeSso($this->startSso())->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso()));
         $this->assertGuest();
         $this->assertNull($existing->fresh()->keycloak_verified_at);
 
@@ -172,8 +180,7 @@ class KeycloakAuthenticationTest extends TestCase
         $this->assertSame('legacy-identity', $existing->fresh()->google_id);
 
         $this->post(route('logout'));
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL, 'sub' => 'different-subject'])
-            ->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL, 'sub' => 'different-subject']));
         $this->assertGuest();
         $this->assertDatabaseCount('users', 1);
     }
@@ -188,7 +195,7 @@ class KeycloakAuthenticationTest extends TestCase
         $this->get(route('user.index'))->assertForbidden();
         $this->assertGuest();
 
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL]));
         $this->assertGuest();
     }
 
@@ -202,7 +209,7 @@ class KeycloakAuthenticationTest extends TestCase
         $this->get(route('user.index'))->assertForbidden();
         $this->assertGuest();
 
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL]));
         $this->assertGuest();
         $this->assertFalse($user->fresh()->hasRole('admin'));
     }
@@ -210,7 +217,7 @@ class KeycloakAuthenticationTest extends TestCase
     public function test_employee_can_open_only_their_linked_id_card(): void
     {
         $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-        $this->completeSso($this->startSso())->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso()));
         $user = User::sole();
         $user->assignRole('user');
 
@@ -236,7 +243,7 @@ class KeycloakAuthenticationTest extends TestCase
             'nama_depan' => 'Inactive', 'email' => self::ADMIN_EMAIL, 'status' => false,
         ]);
 
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('login'));
+        $this->assertSsoRetry($this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL]));
         $this->assertGuest();
         $this->assertDatabaseEmpty('users');
     }
@@ -263,12 +270,31 @@ class KeycloakAuthenticationTest extends TestCase
         $this->assertDatabaseEmpty('users');
     }
 
+    public function test_keycloak_error_restarts_sign_in_without_exchanging_a_code(): void
+    {
+        $query = $this->startSso();
+        $retry = $this->assertSsoRetry($this->get(route('keycloak.callback', [
+            'state' => $query['state'],
+            'error' => 'access_denied',
+        ])));
+        $this->assertNotSame($query['state'], $retry['state']);
+
+        $this->get(route('keycloak.callback', ['state' => $retry['state'], 'error' => 'access_denied']))
+            ->assertRedirect(route('login'))
+            ->assertSessionMissing('keycloak.challenge');
+
+        Http::assertNothingSent();
+    }
+
     #[DataProvider('invalidClaims')]
     public function test_invalid_tokens_cannot_provision_an_admin(array $claims, bool $tamperSignature = false): void
     {
-        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL, ...$claims], tamperSignature: $tamperSignature)
+        $claims = ['email' => self::ADMIN_EMAIL, ...$claims];
+        $retry = $this->assertSsoRetry($this->completeSso($this->startSso(), $claims, tamperSignature: $tamperSignature));
+        $this->completeSso($retry, $claims, tamperSignature: $tamperSignature)
             ->assertRedirect(route('login'))
-            ->assertSessionHas('error', 'Login SSO gagal diverifikasi.');
+            ->assertSessionHas('error', 'Login SSO gagal diverifikasi.')
+            ->assertSessionMissing('keycloak.challenge');
 
         $this->assertGuest();
         $this->assertDatabaseEmpty('users');
@@ -291,7 +317,21 @@ class KeycloakAuthenticationTest extends TestCase
 
     private function startSso(): array
     {
-        $response = $this->get(route('keycloak.redirect'))->assertRedirect();
+        return $this->authorizationQuery($this->get(route('keycloak.redirect')));
+    }
+
+    private function assertSsoRetry(TestResponse $response): array
+    {
+        $response->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer');
+        $query = $this->authorizationQuery($response);
+        $this->assertSame('login', $query['prompt']);
+
+        return $query;
+    }
+
+    private function authorizationQuery(TestResponse $response): array
+    {
+        $response->assertRedirect();
         $location = $response->headers->get('Location');
         $this->assertStringStartsWith(self::ENDPOINT.'auth?', $location);
         parse_str(parse_url($location, PHP_URL_QUERY), $query);

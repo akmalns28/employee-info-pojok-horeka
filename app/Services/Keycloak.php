@@ -32,7 +32,7 @@ class Keycloak
         return $issuer;
     }
 
-    public function authorizationUrl(string $state, string $nonce, string $verifier): string
+    public function authorizationUrl(string $state, string $nonce, string $verifier, bool $reauthenticate = false): string
     {
         $this->setting('client_secret');
 
@@ -45,6 +45,7 @@ class Keycloak
             'nonce' => $nonce,
             'code_challenge' => JWT::urlsafeB64Encode(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
+            ...($reauthenticate ? ['prompt' => 'login'] : []),
         ], encoding_type: PHP_QUERY_RFC3986);
     }
 
