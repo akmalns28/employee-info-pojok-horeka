@@ -1,62 +1,24 @@
 # syntax=docker/dockerfile:1.7
 
-FROM php:8.3-fpm-alpine AS php-base
+FROM dunglas/frankenphp:1-php8.4-bookworm AS php-base
 
 WORKDIR /var/www/html
 
-RUN apk add --no-cache \
-        bash \
-        curl \
-        freetype \
-        icu-libs \
-        libjpeg-turbo \
-        libpng \
-        libzip \
-        mysql-client \
-        oniguruma \
-        unzip \
-        zip \
-    && apk add --no-cache --virtual .build-deps \
-        $PHPIZE_DEPS \
-        curl-dev \
-        freetype-dev \
-        icu-dev \
-        libjpeg-turbo-dev \
-        libpng-dev \
-        libxml2-dev \
-        libzip-dev \
-        oniguruma-dev \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" \
-        bcmath \
-        curl \
-        dom \
-        exif \
-        gd \
-        intl \
-        mbstring \
-        opcache \
-        pcntl \
-        pdo_mysql \
-        zip \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
-    && apk del .build-deps
+RUN install-php-extensions bcmath exif gd intl opcache pcntl pdo_mysql redis zip \
+    && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
-COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-profile-karyawan.ini
+COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-employee-info-poho.ini
 
 FROM php-base AS vendor
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY composer.json composer.lock ./
+RUN composer install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts --no-autoloader
 
-RUN composer install \
-    --no-dev \
-    --prefer-dist \
-    --no-interaction \
-    --no-progress \
-    --no-scripts \
-    --optimize-autoloader
+COPY app ./app
+COPY database/factories ./database/factories
+COPY database/seeders ./database/seeders
+RUN composer dump-autoload --optimize --no-dev --no-scripts
 
 FROM node:22-alpine AS assets
 
@@ -68,32 +30,34 @@ RUN npm ci
 COPY resources ./resources
 COPY public ./public
 COPY vite.config.js ./
-
 RUN npm run build
 
 FROM php-base AS app
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-COPY --chown=www-data:www-data . .
-COPY --from=vendor --chown=www-data:www-data /var/www/html/vendor ./vendor
-COPY --from=assets --chown=www-data:www-data /app/public/build ./public/build
-COPY docker/entrypoint.sh /usr/local/bin/profile-karyawan-entrypoint
+COPY artisan composer.json ./
+COPY app ./app
+COPY bootstrap ./bootstrap
+COPY config ./config
+COPY database ./database
+COPY public ./public
+COPY resources ./resources
+COPY routes ./routes
+COPY --from=vendor /var/www/html/vendor ./vendor
+COPY --from=assets /app/public/build ./public/build
+COPY docker/Caddyfile /etc/frankenphp/Caddyfile
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/employee-info-poho-entrypoint
 
-RUN chmod +x /usr/local/bin/profile-karyawan-entrypoint \
-    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/public bootstrap/cache \
-    && ln -sf ../storage/app/public public/storage \
-    && composer dump-autoload --optimize --no-dev --no-scripts \
+RUN mkdir -p storage/app/private storage/app/public storage/framework/cache/data \
+        storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && ln -s ../storage/app/public public/storage \
     && php artisan package:discover --ansi \
-    && chown -R www-data:www-data storage bootstrap/cache public/build public/storage
+    && chown -R www-data:www-data storage bootstrap/cache
 
-ENTRYPOINT ["profile-karyawan-entrypoint"]
-CMD ["php-fpm"]
+USER www-data
 
-FROM nginx:1.27-alpine AS web
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=75s --retries=3 \
+    CMD curl --fail --silent --max-time 4 http://127.0.0.1:8080/up || exit 1
 
-WORKDIR /var/www/html
-
-COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY --from=app /var/www/html/public ./public
-
-RUN mkdir -p storage/app/public
+ENTRYPOINT ["employee-info-poho-entrypoint"]
+CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile", "--adapter", "caddyfile"]

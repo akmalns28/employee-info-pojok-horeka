@@ -1,0 +1,25 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	frankenphp
+}
+
+http://:8080 {
+	root * /var/www/html/public
+
+	@denied not remote_ip 127.0.0.1 {$TRUSTED_PROXY_IP:127.0.0.1}
+	@hidden path_regexp /\.
+	@otherPhp {
+		path_regexp (?i)\.php(/|$)
+		not path /index.php
+	}
+
+	route {
+		respond @denied 403
+		respond @hidden 404
+		respond @otherPhp 404
+		encode zstd gzip
+		php_server
+	}
+}

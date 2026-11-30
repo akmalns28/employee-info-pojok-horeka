@@ -16,4 +16,8 @@ storage/framework/testing/*
 storage/framework/views/*
 storage/logs/*
 public/build
+public/hot
+public/storage
+bootstrap/cache/*.php
+database/*.sqlite*
 tests

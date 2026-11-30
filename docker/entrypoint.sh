@@ -1,13 +1,28 @@
 #!/bin/sh
-set -e
+set -eu
 
-mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/public bootstrap/cache
-ln -sf ../storage/app/public public/storage || true
-chown -R www-data:www-data storage bootstrap/cache public/storage
+if [ "${1:-}" != "frankenphp" ] || [ "${2:-}" != "run" ]; then
+    exec "$@"
+fi
 
+mkdir -p storage/app/private storage/app/public storage/framework/cache/data \
+    storage/framework/sessions storage/framework/views storage/logs
+
+# Authenticate against the configured schema before accepting HTTP traffic.
 if [ "${WAIT_FOR_DB:-true}" = "true" ] && [ "${DB_CONNECTION:-mysql}" = "mysql" ]; then
-    echo "Waiting for MySQL at ${DB_HOST:-db}:${DB_PORT:-3306}..."
-    until php -r 'new PDO("mysql:host=" . getenv("DB_HOST") . ";port=" . (getenv("DB_PORT") ?: 3306), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));' >/dev/null 2>&1; do
+    echo "Waiting for MySQL..."
+    attempts=0
+    until php -r '
+        require "vendor/autoload.php";
+        $app = require "bootstrap/app.php";
+        $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+        $app["db"]->connection()->getPdo();
+    ' >/dev/null 2>&1; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 30 ]; then
+            echo "Could not connect to MySQL. Check DB_HOST, DB_PORT, database name, and credentials." >&2
+            exit 1
+        fi
         sleep 2
     done
 fi
@@ -23,7 +38,5 @@ fi
 if [ "${RUN_MIGRATIONS:-false}" = "true" ]; then
     php artisan migrate --force --no-ansi
 fi
-
-chown -R www-data:www-data storage bootstrap/cache public/storage
 
 exec "$@"

@@ -7,6 +7,121 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Deploy di Linux dengan Docker dan Nginx host
+
+```text
+Browser ── HTTPS ── Nginx host ── 127.0.0.1:8083 ── Caddy/FrankenPHP ── shared-network ── MySQL
+```
+
+Nginx host menangani TLS. Image aplikasi membangun aset Vite dan memasang
+dependensi Composer, lalu melayani Laravel dengan Caddy dan FrankenPHP (PHP 8.4).
+Volume `app-storage` menyimpan berkas Laravel, termasuk QR code.
+
+### Siapkan MySQL dan jaringan
+
+Gunakan jaringan bridge Docker yang sama untuk MySQL dan aplikasi, dengan akses
+keluar ke Keycloak. Jika jaringan atau koneksinya sudah tersedia, gunakan nama
+jaringan dan alias MySQL yang ada.
+Untuk membuat jaringan dan menghubungkan container MySQL yang sudah berjalan,
+ganti `mysql-container` dengan namanya.
+
+```sh
+docker network create shared-network
+docker network connect --alias mysql shared-network mysql-container
+docker network inspect shared-network --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}'
+```
+
+Gunakan gateway IPv4 yang ditampilkan untuk `TRUSTED_PROXY_IP`. Nginx host
+muncul sebagai alamat ini ketika Docker meneruskan koneksi dari port loopback.
+Siapkan database dan akun MySQL khusus untuk aplikasi, dengan izin migrasi
+pada database tersebut. Laravel menggunakan alias jaringan MySQL sebagai
+`DB_HOST` dan port internal MySQL (biasanya `3306`).
+
+Jika MySQL belum ada, buat file privat di luar direktori repo dengan variabel
+`MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, dan `MYSQL_ROOT_PASSWORD`.
+Ganti path contoh berikut dengan path file tersebut. Volume `mysql-data`
+menyimpan data MySQL. Gunakan nama volume tersendiri untuk instance baru.
+
+```sh
+docker run -d --name mysql --restart unless-stopped \
+  --network shared-network --network-alias mysql \
+  --env-file /path/to/mysql.env -v mysql-data:/var/lib/mysql mysql:8.4
+```
+
+### Build dan jalankan aplikasi
+
+Buat `.env` dari `.env.example` untuk instalasi baru, lalu isi nilai berikut
+sesuai server. Gunakan tanda kutip tunggal pada nilai literal yang mengandung
+`$`, agar Compose tidak menginterpolasinya.
+
+```dotenv
+APP_URL=https://karyawan.example.com
+SESSION_SECURE_COOKIE=true
+MYSQL_NETWORK=shared-network
+TRUSTED_PROXY_IP=172.20.0.1
+APP_PORT=8083
+DB_CONNECTION=mysql
+DB_HOST=mysql
+DB_PORT=3306
+DB_DATABASE=employee_info
+DB_USERNAME=employee_info
+DB_PASSWORD='ganti-dengan-password-mysql'
+KEYCLOAK_REDIRECT_URI=https://karyawan.example.com/auth/keycloak/callback
+```
+
+Isi pengaturan Keycloak lainnya sesuai bagian [Keycloak SSO](#keycloak-sso).
+Pertahankan `APP_KEY` dari instalasi lama. Untuk instalasi baru, jalankan perintah
+`key:generate` setelah build, lalu simpan hasilnya sebagai `APP_KEY` di `.env`.
+
+```sh
+docker compose config --quiet
+docker compose build --pull
+docker compose run --rm --no-deps app php artisan key:generate --show
+```
+
+Jalankan migrasi sesudah MySQL siap. Jalankan dua seeder ini pada database
+baru agar peran dan izin bawaan tersedia sebelum login pertama.
+
+```sh
+docker compose run --rm --no-deps app php artisan migrate --force
+docker compose run --rm --no-deps app php artisan db:seed --class=PermissionSeeder --force
+docker compose run --rm --no-deps app php artisan db:seed --class=RoleSeeder --force
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:8083/up
+```
+
+Untuk pindah dari Compose lama, cadangkan database dan volume aplikasi, lalu
+hentikan trafik tulis sebelum migrasi. Jika tetap memakai instance MySQL lama,
+hubungkan container MySQL tersebut ke jaringan bersama dan salin kredensial
+lama dari `DOCKER_DB_*` ke `DB_*` bila sebelumnya memakai variabel tersebut.
+Jika pindah ke instance lain, pulihkan database ke instance tujuan
+sebelum migrasi. Pertahankan nama proyek Compose agar `app-storage` yang lama
+dipakai kembali. Hentikan container `web` lama saat mengalihkan trafik ke Nginx host.
+Pertahankan container DB lama bila masih dipakai, termasuk saat Compose memberi
+peringatan tentang layanan lama. Hindari opsi `--remove-orphans` dan
+`down --volumes` saat transisi.
+
+### Aktifkan Nginx di host
+
+Salin [template Nginx](docker/nginx/employee-info-poho.conf) ke konfigurasi Nginx
+host, misalnya `/etc/nginx/conf.d/employee-info-poho.conf`. Ganti domain dan path
+sertifikat TLS. Jika host sudah memiliki virtual host HTTPS untuk domain tersebut,
+gunakan konfigurasi proxy di blok `location /` pada virtual host itu. Samakan
+port `proxy_pass` dan URL pemeriksaan lokal dengan `APP_PORT` bila nilainya
+diubah. Format access log dalam template mencatat path tanpa query string callback
+Keycloak.
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl -fsS https://karyawan.example.com/up
+```
+
+Periksa halaman login, alur masuk Keycloak, dan satu QR code melalui domain publik.
+Gunakan `docker compose logs --tail=100 app` untuk memeriksa startup. Jika
+pemeriksaan dari host mendapat HTTP 403, cocokkan `TRUSTED_PROXY_IP` dengan
+gateway IPv4 jaringan yang dipakai aplikasi, lalu jalankan kembali
+`docker compose up -d --wait`.
+
 ## Keycloak SSO
 
 Configure the `KEYCLOAK_*` settings from `.env.example` in the deployment environment.
