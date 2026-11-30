@@ -10,7 +10,7 @@
 ## Deploy di Linux dengan Docker dan Nginx host
 
 ```text
-Browser ── HTTPS ── Nginx host ── 127.0.0.1:8083 ── Caddy/FrankenPHP ── shared-network ── MySQL
+Browser ── HTTPS ── Nginx host ── 127.0.0.1:8003 ── Caddy/FrankenPHP ── shared-network ── MySQL
 ```
 
 Nginx host menangani TLS. Image aplikasi membangun aset Vite dan memasang
@@ -59,7 +59,7 @@ APP_URL=https://karyawan.example.com
 SESSION_SECURE_COOKIE=true
 MYSQL_NETWORK=shared-network
 TRUSTED_PROXY_IP=172.20.0.1
-APP_PORT=8083
+APP_PORT=8003
 DB_CONNECTION=mysql
 DB_HOST=mysql
 DB_PORT=3306
@@ -87,7 +87,7 @@ docker compose run --rm --no-deps app php artisan migrate --force
 docker compose run --rm --no-deps app php artisan db:seed --class=PermissionSeeder --force
 docker compose run --rm --no-deps app php artisan db:seed --class=RoleSeeder --force
 docker compose up -d --wait
-curl -fsS http://127.0.0.1:8083/up
+curl -fsS http://127.0.0.1:8003/up
 ```
 
 Untuk pindah dari Compose lama, cadangkan database dan volume aplikasi, lalu
