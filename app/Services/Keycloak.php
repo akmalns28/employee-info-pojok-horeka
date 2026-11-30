@@ -49,7 +49,7 @@ class Keycloak
         ], encoding_type: PHP_QUERY_RFC3986);
     }
 
-    /** @return array{issuer: string, subject: string, email: string, first_name: string, last_name: ?string} */
+    /** @return array{issuer: string, subject: string, email: string, first_name: string, last_name: ?string, id_token: string} */
     public function authenticate(#[\SensitiveParameter] string $code, string $nonce, #[\SensitiveParameter] string $verifier): array
     {
         $issuer = $this->issuer();
@@ -119,14 +119,16 @@ class Keycloak
             'email' => $email,
             'first_name' => $firstName,
             'last_name' => $this->name($claims->family_name ?? null),
+            'id_token' => $token,
         ];
     }
 
-    public function logoutUrl(string $returnUrl): string
+    public function logoutUrl(string $returnUrl, #[\SensitiveParameter] ?string $idToken = null): string
     {
         return $this->endpoint('logout').'?'.http_build_query([
             'client_id' => $this->setting('client_id'),
             'post_logout_redirect_uri' => $this->secureUrl($returnUrl),
+            ...($idToken === null ? [] : ['id_token_hint' => $idToken]),
         ], encoding_type: PHP_QUERY_RFC3986);
     }
 

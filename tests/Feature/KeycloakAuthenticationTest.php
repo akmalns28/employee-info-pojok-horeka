@@ -12,6 +12,7 @@ use Firebase\JWT\JWT;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use OpenSSLAsymmetricKey;
@@ -102,8 +103,10 @@ class KeycloakAuthenticationTest extends TestCase
         $this->assertSame('subject-1', $user->keycloak_subject);
         $this->assertTrue($user->hasRole('admin'));
         $this->assertSame([self::ISSUER, 'subject-1'], session('keycloak.identity'));
+        $this->assertSame($this->idToken, Crypt::decryptString(session('keycloak.logout_hint')));
         $this->assertStringNotContainsString($this->idToken, json_encode(session()->all()));
         $this->assertStringNotContainsString('discarded-access-token', json_encode(session()->all()));
+        $this->assertStringNotContainsString('discarded-refresh-token', json_encode(session()->all()));
         $this->get(route('dashboard'))->assertOk()->assertSeeText('Pojok Horeka Employee Info');
         $this->get(route('user.index'))->assertOk();
 
@@ -114,11 +117,26 @@ class KeycloakAuthenticationTest extends TestCase
             && $request['redirect_uri'] === self::REDIRECT_URI);
 
         $logout = $this->post(route('logout'));
-        $logout->assertRedirect(self::ENDPOINT.'logout?client_id=employee-info&post_logout_redirect_uri=https%3A%2F%2Femployees.example.test%2Flogin');
-        $logout->assertSessionMissing('keycloak.identity');
+        $logout->assertRedirect(self::ENDPOINT.'logout?'.http_build_query([
+            'client_id' => 'employee-info',
+            'post_logout_redirect_uri' => 'https://employees.example.test/login',
+            'id_token_hint' => $this->idToken,
+        ], encoding_type: PHP_QUERY_RFC3986))->assertHeader('Referrer-Policy', 'no-referrer');
+        $logout->assertSessionMissing('keycloak.identity')->assertSessionMissing('keycloak.logout_hint');
         $this->assertGuest();
         $this->get(route('dashboard'))->assertRedirect(route('login'));
         $this->get('/auth/google')->assertNotFound();
+    }
+
+    public function test_logout_supports_sessions_created_before_the_logout_hint_was_added(): void
+    {
+        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('home'));
+        session()->forget('keycloak.logout_hint');
+
+        $this->post(route('logout'))
+            ->assertRedirect(self::ENDPOINT.'logout?client_id=employee-info&post_logout_redirect_uri=https%3A%2F%2Femployees.example.test%2Flogin')
+            ->assertSessionMissing('keycloak.identity');
+        $this->assertGuest();
     }
 
     public function test_unapproved_accounts_cannot_sign_in_until_explicitly_authorized(): void

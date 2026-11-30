@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Services\Keycloak;
 use App\Services\KeycloakAccounts;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use RuntimeException;
@@ -54,6 +56,9 @@ class KeycloakController extends Controller
             return $this->retryLogin($request, $challenge, 'Login SSO gagal diverifikasi.');
         }
 
+        $idToken = $identity['id_token'];
+        unset($identity['id_token']);
+
         try {
             $user = $accounts->synchronize($identity);
         } catch (AuthorizationException|UniqueConstraintViolationException) {
@@ -67,6 +72,7 @@ class KeycloakController extends Controller
         Auth::login($user);
         $request->session()->regenerate();
         $request->session()->put('keycloak.identity', [$identity['issuer'], $identity['subject']]);
+        $request->session()->put('keycloak.logout_hint', Crypt::encryptString($idToken));
 
         return $this->privateRedirect(redirect()->intended(route('home')));
     }
@@ -74,6 +80,7 @@ class KeycloakController extends Controller
     public function logout(Request $request): RedirectResponse
     {
         $hasSsoSession = $request->session()->has('keycloak.identity');
+        $encryptedHint = $request->session()->get('keycloak.logout_hint');
 
         Auth::logout();
         $request->session()->invalidate();
@@ -81,9 +88,15 @@ class KeycloakController extends Controller
 
         if ($hasSsoSession) {
             try {
+                $idToken = is_string($encryptedHint) ? Crypt::decryptString($encryptedHint) : null;
+            } catch (DecryptException) {
+                $idToken = null;
+            }
+
+            try {
                 $returnUrl = rtrim(config('app.url'), '/').'/login';
 
-                return $this->privateRedirect(redirect()->away($this->keycloak->logoutUrl($returnUrl)));
+                return $this->privateRedirect(redirect()->away($this->keycloak->logoutUrl($returnUrl, $idToken)));
             } catch (RuntimeException) {
                 return $this->loginError('Sesi aplikasi berakhir. Logout SSO tidak tersedia.');
             }

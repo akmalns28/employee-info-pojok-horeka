@@ -148,7 +148,12 @@ screen can deactivate an account. To give an authorized employee access to
 their own ID card, add `--employee=<local-employee-uuid>` to the link command.
 This requires matching emails and preserves existing employee links.
 
-Keycloak may ask users to confirm SSO logout.
+New sign-ins keep an encrypted ID token in the Laravel session for SSO logout.
+Keycloak uses it to return users directly to the application login page when
+the client allows automatic redirection. If the Keycloak client has a
+**Logout confirmation** setting, disable it for automatic redirection.
+Sessions created before this change may still show a confirmation screen on
+their first logout.
 [Keycloak logout documentation](https://www.keycloak.org/securing-apps/oidc-layers)
 
 ## Organization and employees
