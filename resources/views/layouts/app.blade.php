@@ -18,11 +18,11 @@
         @include('layouts.partials.sidebar')
         <div class="page-wrapper">
             @include('layouts.partials.header')
-            <div class="page-body">
+            <main class="page-body app-page-body" id="main-content">
                 <div class="container-xl">
                     @yield('content')
                 </div>
-            </div>
+            </main>
             @include('layouts.partials.footer')
         </div>
     </div>
@@ -30,11 +30,6 @@
     @stack('modal')
     @stack('scripts')
     @include('layouts.partials.scripts')
-
-    <script>
-        console.log("jQuery:", typeof $);
-        console.log("DataTables:", typeof $.fn.dataTable);
-    </script>
 
 </body>
 

@@ -29,7 +29,7 @@ class User extends Authenticatable
      */
     protected $hidden = [
         'password', 'remember_token', 'keycloak_issuer', 'keycloak_subject',
-        'keycloak_verified_at', 'keycloak_bootstrap_admin',
+        'keycloak_verified_at', 'keycloak_bootstrap_admin', 'keycloak_enrollment_email',
     ];
 
     /**

@@ -58,7 +58,8 @@ class OrganizationManagementTest extends TestCase
         $this->putJson(route('posisi.update', $position->uuid), [...$positionData, 'is_active' => false])->assertOk();
 
         $this->get(route('departemen.index'))->assertOk()->assertSeeText('Operations Updated');
-        $this->get(route('divisi.index', ['uuid_departemen' => $department->uuid]))->assertOk()->assertSeeText('Field Updated');
+        $this->followingRedirects()->get(route('divisi.index', ['uuid_departemen' => $department->uuid]))
+            ->assertOk()->assertSeeText('Field Updated');
         $this->get(route('posisi.index', ['status' => '0', 'search' => 'staff']))->assertOk()->assertViewHas(
             'records', fn ($records) => $records->total() === 1 && $records->first()->is($position)
         );
@@ -90,13 +91,16 @@ class OrganizationManagementTest extends TestCase
 
         $this->postJson(route('karyawan.store'), $data)->assertCreated();
         $employee = Karyawan::sole();
+        $this->assertNull($employee->user_uuid);
+        $employee->user()->associate($user)->save();
         $this->assertSame('000123', $employee->nip);
         $this->assertTrue($employee->user->is($user));
         $this->assertTrue($employee->posisi->divisi->departemen->is($position->divisi->departemen));
         Storage::disk('public')->assertExists($employee->qr_code);
-        $this->get(route('karyawan.index'))->assertOk()->assertSee('id="new_departemen_uuid"', false);
+        $this->get(route('karyawan.index'))->assertOk()->assertSee('id="new_departemen_uuid"', false)->assertDontSee('name="user_uuid"', false);
         $this->getJson(route('karyawan.show', '000123'))->assertOk()->assertJsonPath('departemen', 'OPS Department');
-        $this->getJson(route('karyawan.edit', $employee->uuid))->assertOk()->assertJsonPath('departemen_uuid', $position->divisi->uuid_departemen);
+        $this->getJson(route('karyawan.edit', $employee->uuid))->assertOk()
+            ->assertJsonPath('departemen_uuid', $position->divisi->uuid_departemen)->assertJsonMissingPath('user_uuid');
         $this->deleteJson(route('posisi.destroy', $position->uuid))->assertUnprocessable();
         $this->deleteJson(route('user.destroy', $user->uuid))->assertUnprocessable();
 
@@ -112,9 +116,14 @@ class OrganizationManagementTest extends TestCase
         $this->get(route('karyawan.idCard', ['nama_lengkap' => 'updated-employee', 'employee' => $employee->uuid]))->assertOk();
 
         $this->deleteJson(route('karyawan.destroy', $employee->uuid))->assertUnprocessable()->assertJsonValidationErrors('user_uuid');
-        $this->putJson(route('karyawan.update', $employee->uuid), $this->employeeData($otherPosition, ['user_uuid' => null]))->assertOk();
-        $this->deleteJson(route('karyawan.destroy', $employee->uuid))->assertOk();
-        $this->assertDatabaseEmpty('karyawans');
+        $this->putJson(route('karyawan.update', $employee->uuid), $this->employeeData($otherPosition, ['user_uuid' => null, 'status' => false]))->assertOk();
+        $this->assertSame($user->uuid, $employee->fresh()->user_uuid);
+        $unlinked = Karyawan::create([
+            'uuid_posisi' => $otherPosition->uuid, 'nip' => '000124', 'nama_depan' => 'Unlinked',
+            'email' => 'unlinked@example.test',
+        ]);
+        $this->deleteJson(route('karyawan.destroy', $unlinked->uuid))->assertOk();
+        $this->assertDatabaseCount('karyawans', 1);
         $this->assertDatabaseHas('users', ['uuid' => $user->uuid]);
     }
 

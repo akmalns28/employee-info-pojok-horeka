@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Divisi;
+use App\Support\ManagementTable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -72,41 +72,96 @@ abstract class OrganizationController extends Controller
 
     protected function dataTable(Request $request)
     {
-        return DataTables::eloquent($this->query($request))->addIndexColumn()->toJson();
+        $query = $this->query($request, forTable: true);
+        $parent = static::PARENT;
+        $isDepartment = static::RESOURCE === 'departemen';
+        $table = DataTables::eloquent($query)
+            ->addIndexColumn()
+            ->addColumn('status', fn (Model $record) => $record->is_active ? 'Aktif' : 'Nonaktif')
+            ->orderColumn('status', 'is_active $1')
+            ->addColumn('action', fn (Model $record) => view('organization.actions', [
+                'resource' => static::RESOURCE, 'record' => $record, 'childCount' => static::CHILDREN[0].'_count',
+            ])->render())
+            ->rawColumns(['action']);
+        $columns = [static::CODE, static::NAME, 'status'];
+        $headings = ['Kode', 'Nama'];
+        if ($parent) {
+            $columns[] = 'parent_name';
+            $headings[] = $parent['label'];
+            $model = $parent['model'];
+            $qualifiedColumn = $query->getModel()->qualifyColumn($parent['field']);
+            $table->addColumn('parent_name', fn (Model $record) => $record->{$parent['relation']}->{$parent['name']})
+                ->filterColumn('parent_name', fn ($builder, $keyword) => $builder->whereHas(
+                    $parent['relation'], fn ($related) => $related->whereLike($parent['name'], '%'.$keyword.'%')
+                ))
+                ->orderColumn('parent_name', fn ($builder, $direction) => $builder->orderBy(
+                    $model::select($parent['name'])->whereColumn('uuid', $qualifiedColumn), $direction
+                ));
+        }
+        if ($isDepartment) {
+            $columns[] = 'division_names';
+            $headings[] = 'Divisi';
+            $table->addColumn('division_names', fn (Model $record) => $record->divisis->pluck('nama_divisi')->implode(', '))
+                ->filterColumn('division_names', fn ($builder, $keyword) => $builder->whereHas('divisis', fn ($divisions) =>
+                    $divisions->whereLike('nama_divisi', '%'.$keyword.'%')->orWhereLike('kode_divisi', '%'.$keyword.'%')));
+        }
+        $table->whitelist($columns)->only([...$columns, 'uuid', 'DT_RowIndex', 'action']);
+
+        return ManagementTable::respond($request, $query, $table, static::RESOURCE, [...$headings, 'Status'],
+            function (Model $record) use ($parent, $isDepartment) {
+                $cells = [$record->{static::CODE}, $record->{static::NAME}];
+                if ($parent) {
+                    $cells[] = $record->{$parent['relation']}->{$parent['name']};
+                }
+                if ($isDepartment) {
+                    $cells[] = $record->divisis->pluck('nama_divisi')->implode(', ');
+                }
+
+                return [...$cells, $record->is_active ? 'Aktif' : 'Nonaktif'];
+            });
     }
 
-    private function query(Request $request): Builder
+    private function query(Request $request, bool $forTable = false): Builder
     {
         $query = (static::MODEL)::query()->withCount(static::CHILDREN);
         $parent = static::PARENT;
         if ($parent) {
             $query->with($parent['relation']);
-            if ($request->filled($parent['field'])) {
-                $query->where($parent['field'], $request->string($parent['field'])->toString());
+            $parentFilter = $request->input('filters.'.$parent['field'], $request->query($parent['field']));
+            if (is_string($parentFilter) && $parentFilter !== '') {
+                $query->where($parent['field'], $parentFilter);
+            }
+        }
+        if (static::RESOURCE === 'departemen') {
+            $query->with('divisis');
+            $department = $request->input('filters.uuid', $request->query('uuid'));
+            if (is_string($department) && $department !== '') {
+                $query->where('uuid', $department);
             }
         }
 
-        $search = $request->string('search')->trim()->toString();
-        if ($search !== '') {
-            $query->where(fn (Builder $items) => $items->whereLike(static::CODE, '%'.$search.'%')
-                ->orWhereLike(static::NAME, '%'.$search.'%'));
+        if (! $forTable) {
+            $search = $request->string('search')->trim()->toString();
+            if ($search !== '') {
+                $query->where(fn (Builder $items) => $items->whereLike(static::CODE, '%'.$search.'%')
+                    ->orWhereLike(static::NAME, '%'.$search.'%'));
+            }
         }
 
-        if (in_array($request->query('status'), ['0', '1'], true)) {
-            $query->where('is_active', $request->boolean('status'));
+        $status = $request->input('filters.status', $request->query('status'));
+        if (in_array($status, ['0', '1'], true)) {
+            $query->where('is_active', $status === '1');
         }
 
         return $query;
     }
 
-    private function viewData(): array
+    protected function viewData(): array
     {
         $parent = static::PARENT;
         $parents = collect();
         if ($parent) {
-            $parents = ($parent['model'])::orderBy($parent['name'])
-                ->when($parent['model'] === Divisi::class, fn (Builder $query) => $query->with('departemen'))
-                ->get();
+            $parents = ($parent['model'])::orderBy($parent['name'])->get();
         }
 
         return [
@@ -125,7 +180,7 @@ abstract class OrganizationController extends Controller
         return (static::MODEL)::where('uuid', $uuid)->firstOrFail();
     }
 
-    private function save(Request $request, Model $record): void
+    protected function save(Request $request, Model $record): void
     {
         $parent = static::PARENT;
         $rules = [
@@ -149,7 +204,7 @@ abstract class OrganizationController extends Controller
             $duplicates->where($field, $data[$field]);
             if ($record->{$field} !== $data[$field]) {
                 $selected = ($parent['model'])::where('uuid', $data[$field])->first();
-                if (! $selected?->is_active || ($selected instanceof Divisi && ! $selected->departemen->is_active)) {
+                if (! $selected?->is_active) {
                     throw ValidationException::withMessages([$field => 'Pilih unit organisasi yang aktif.']);
                 }
             }
@@ -191,7 +246,7 @@ abstract class OrganizationController extends Controller
             : back()->with('error', $message);
     }
 
-    private function saved(Request $request, string $message, int $status = 200)
+    protected function saved(Request $request, string $message, int $status = 200)
     {
         return $request->expectsJson()
             ? response()->json(['success' => true, 'message' => $message], $status)

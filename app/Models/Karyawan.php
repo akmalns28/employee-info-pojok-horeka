@@ -14,15 +14,6 @@ class Karyawan extends Model
 
     protected $fillable = ['uuid', 'user_uuid', 'uuid_posisi', 'divisi_uuid', 'avatar', 'nip', 'qr_code', 'nama_depan', 'nama_belakang', 'email', 'no_hp', 'jenis_kelamin', 'tempat_lahir', 'tgl_lahir', 'alamat', 'status'];
 
-    protected static function booted(): void
-    {
-        static::saving(function (Karyawan $employee) {
-            if ($employee->isDirty('uuid_posisi')) {
-                $employee->divisi_uuid = $employee->posisi()->value('divisi_uuid');
-            }
-        });
-    }
-
     protected function namaLengkap(): Attribute
     {
         return Attribute::make(get: fn() => trim(($this->nama_depan ?? '') . ' ' . ($this->nama_belakang ?? '')));

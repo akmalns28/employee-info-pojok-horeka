@@ -1,7 +1,9 @@
 @extends('layouts.app')
 
-@section('title', 'Edit '.$label)
-@section('header', 'Edit '.$label)
+@php($formTitle = ($record->exists ? 'Edit ' : 'Tambah ').($resource === 'departemen' ? 'Departemen & Divisi' : $label))
+
+@section('title', $formTitle)
+@section('header', $formTitle)
 @section('sub header', 'Data Master')
 
 @section('header actions')
@@ -9,7 +11,8 @@
 @endsection
 
 @section('content')
-    <div class="card">{{-- The form is also used in the create modal. --}}
+    @include('management.notices')
+    <div class="card management-form">
         @include('organization.form')
     </div>
 @endsection

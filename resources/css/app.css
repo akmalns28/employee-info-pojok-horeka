@@ -15,3 +15,65 @@
         "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
         "Noto Color Emoji";
 }
+
+.app-page-header { margin-top: 1rem; }
+.app-page-header .breadcrumb { font-size: .8125rem; }
+.app-page-header .page-title { font-size: 1.375rem; line-height: 1.25; }
+.app-page-body { margin-top: .875rem; }
+.app-brand { max-width: calc(100% - 3rem); gap: .5rem; }
+.app-brand span { font-size: .875rem; line-height: 1.25; white-space: normal; }
+.app-navigation { width: 100%; padding-block: .75rem; }
+.app-navigation .nav-item { margin: .125rem 0; }
+.app-navigation .nav-link { min-height: 2.25rem; padding: .375rem .75rem; border-radius: var(--tblr-border-radius); }
+.app-navigation .nav-link[aria-current="page"] { font-weight: 600; background: var(--tblr-primary-lt); color: var(--tblr-primary); }
+.app-navigation-heading { font-size: .6875rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 1rem .75rem .25rem; }
+.app-navigation-exit { padding-top: .5rem; border-top: var(--tblr-border-width) solid var(--tblr-border-color); }
+.app-navigation-exit .btn-link { justify-content: flex-start; }
+
+.management-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    padding: .625rem .75rem;
+    border-bottom: var(--tblr-border-width) solid var(--tblr-border-color);
+}
+
+.management-search { flex: 1 1 13rem; width: auto; min-width: 9rem; }
+.management-toolbar select { width: auto; max-width: 13rem; }
+.management-toolbar-filters,
+.management-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.management-toolbar-actions { margin-inline-start: auto; }
+.management-toolbar .management-mobile-sort { display: none; }
+.management-card .dt-container > .dt-layout-row { margin-inline: 0; }
+.management-card .dt-container > .dt-layout-row:not(.dt-layout-table) { padding-inline: .625rem; }
+.management-table { margin-bottom: 0; }
+.management-table > :not(caption) > * > * { padding: .5rem .75rem; }
+.management-table td { overflow-wrap: anywhere; }
+.management-table th:last-child { width: 3rem; }
+.management-action-toggle { min-width: 2rem; }
+.management-table .dropdown-menu { min-width: 8rem; }
+.permission-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .625rem; }
+.permission-module .form-check { min-height: 1.25rem; }
+.management-form .role-name { max-width: 24rem; }
+.management-form .form-label { margin-bottom: .25rem; }
+
+@media (min-width: 992px) {
+    .app-brand { max-width: 100%; }
+}
+
+@media (max-width: 767.98px) {
+    .app-page-header .page-title { font-size: 1.125rem; }
+    .management-toolbar .management-mobile-sort:not([hidden]) { display: block; }
+    .management-search { flex-basis: 100%; }
+    .management-toolbar select { max-width: 100%; }
+    .management-toolbar-actions { margin-inline-start: 0; }
+    .management-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .management-table tbody,
+    .management-table tbody tr { display: block; }
+    .management-table tbody tr { border-bottom: var(--tblr-border-width) solid var(--tblr-border-color); padding: .375rem 0; }
+    .management-table tbody td { display: grid; grid-template-columns: minmax(5rem, 35%) minmax(0, 1fr); gap: .5rem; border: 0; padding: .2rem .75rem; }
+    .management-table tbody td[data-label]::before { content: attr(data-label); font-weight: 600; }
+    .management-table tbody td.dt-empty { display: block; }
+    .management-table tbody td > .dropdown { justify-self: start; }
+}

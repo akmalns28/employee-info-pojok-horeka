@@ -76,7 +76,7 @@ return [
      * 'throw'          - Throws a \Yajra\DataTables\Exceptions\Exception. Use your custom error handler if needed.
      * 'custom message' - Any friendly message to be displayed to the user. You can also use translation key.
      */
-    'error' => env('DATATABLES_ERROR', null),
+    'error' => env('DATATABLES_ERROR', 'Data tidak dapat dimuat. Coba lagi.'),
 
     /*
      * Default columns definition of DataTable utility functions.

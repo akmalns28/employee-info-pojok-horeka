@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Departemen;
 use App\Models\User;
+use App\Support\ManagementTable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Yajra\DataTables\Facades\DataTables;
@@ -20,88 +23,34 @@ class UserController extends Controller
      * Display a listing of the resource.
      */
 
-    public static function getpermissionGroups()
-    {
-        $permission_groups = DB::table('permissions')->select('group_name as name')->groupBy('group_name')->get();
-        return $permission_groups;
-    }
-
-    public static function getpermissionsByGroupName($group_name)
-    {
-        $permissions = DB::table('permissions')->select('name', 'id')->where('group_name', $group_name)->orderBy('name', 'desc')->get();
-        return $permissions;
-    }
-
-    public static function roleHasPermissions($role, $permissions)
-    {
-        $hasPermission = true;
-        foreach ($permissions as $permission) {
-            if (!$role->hasPermissionTo($permission->name)) {
-                $hasPermission = false;
-                return $hasPermission;
-            }
-        }
-        return $hasPermission;
-    }
-
-    public function getAllUser()
+    public function getAllUser(Request $request)
     {
         $this->checkPermission('user.view');
+        $query = User::select(['id', 'uuid', 'nama_depan', 'nama_belakang', 'email', 'is_active'])->with('roles');
+        $status = $request->input('filters.status');
+        if (in_array($status, ['0', '1'], true)) {
+            $query->where('is_active', $status === '1');
+        }
 
-        $users = User::with('departemen')->get(); //
-
-        return DataTables::of($users)
-            ->addIndexColumn()
-            ->addColumn('action', function ($row) {
-                $buttons = '';
-
-                if (auth()->user()->can('user.edit')) {
-                    $buttons .= '
-            <button class="btn btn-warning btn-icon edit-button">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                    viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-tabler icons-tabler-outline icon-tabler-pencil">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-                    <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
-                    <path d="M13.5 6.5l4 4" />
-                </svg>
-            </button>
-        ';
-                }
-
-                if (auth()->user()->can('user.delete')) {
-                    $buttons .= '
-            <button class="btn btn-danger btn-icon delete-button">
-                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                    viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                    class="icon icon-tabler icons-tabler-outline icon-tabler-trash">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none"/>
-                    <path d="M4 7l16 0" />
-                    <path d="M10 11l0 6" />
-                    <path d="M14 11l0 6" />
-                    <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
-                    <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
-                </svg>
-            </button>
-        ';
-                }
-
-                return $buttons ?: '-';
-            })
+        $table = ManagementTable::fullName(DataTables::eloquent($query), 'users')
+            ->addColumn('status', fn (User $user) => $user->is_active ? 'Aktif' : 'Nonaktif')
+            ->orderColumn('status', 'is_active $1')
+            ->addColumn('action', fn (User $user) => view('user.actions', compact('user'))->render())
+            ->whitelist(['full_name', 'email', 'status'])
             ->rawColumns(['action'])
-            ->make(true);
+            ->only(['uuid', 'full_name', 'email', 'status', 'action']);
+
+        return ManagementTable::respond($request, $query, $table, 'users', ['Nama', 'Email', 'Status'],
+            fn (User $user) => [trim($user->nama_depan.' '.$user->nama_belakang), $user->email, $user->is_active ? 'Aktif' : 'Nonaktif']);
     }
+
 
     public function index()
     {
         $this->checkPermission('user.view');
 
-        $data['departemen'] = Departemen::all();
-        $data['all_permissions'] = Permission::all();
-        $data['permission_groups'] = $this->getpermissionGroups();
-        $data['roles'] = Role::orderBy('name')->get();
+        $data['permissionGroups'] = Permission::where('guard_name', 'web')->orderBy('group_name')->orderBy('name')->get()->groupBy('group_name');
+        $data['roles'] = Role::where('guard_name', 'web')->with('permissions')->orderBy('name')->get();
 
         return view('user.index', $data);
     }
@@ -138,6 +87,7 @@ class UserController extends Controller
         $this->checkPermission('user.edit');
         $user = User::with('roles.permissions', 'permissions')->where('uuid', $id)->firstOrFail();
         $user->setAttribute('keycloak_linked', $user->keycloak_subject !== null);
+        $user->setAttribute('protected_role', $user->hasAnyRole(['admin', 'super admin']));
 
         return response()->json($user);
     }
@@ -156,10 +106,18 @@ class UserController extends Controller
             'email' => 'required|email|max:254|unique:users,email,' . $user->id,
             'is_active' => 'sometimes|boolean',
             'avatar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
-            'role' => 'nullable|string|exists:roles,name',
+            'role' => ['nullable', 'string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
             'permissions' => 'nullable|array',
             'permissions.*' => 'string|exists:permissions,name',
         ]);
+
+        $protectedRole = $user->hasAnyRole(['admin', 'super admin']);
+        if ($protectedRole && array_key_exists('role', $validated) && ! $user->hasRole($validated['role'] ?? '')) {
+            throw ValidationException::withMessages(['role' => 'Role administrator dilindungi.']);
+        }
+        if ($user->is($request->user()) && array_key_exists('is_active', $validated) && ! $validated['is_active']) {
+            throw ValidationException::withMessages(['is_active' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.']);
+        }
 
         DB::beginTransaction();
 
@@ -184,14 +142,9 @@ class UserController extends Controller
             if (array_key_exists('is_active', $validated)) {
                 $user->is_active = $validated['is_active'];
             }
-            if (($validated['role'] ?? null) !== 'admin') {
-                $user->keycloak_bootstrap_admin = false;
-            }
             $user->save();
-            if (!empty($validated['role'])) {
-                $user->syncRoles([$validated['role']]);
-            } else {
-                $user->syncRoles([]);
+            if (!$protectedRole && array_key_exists('role', $validated)) {
+                $user->syncRoles($validated['role'] ? [$validated['role']] : []);
             }
 
             $user->syncPermissions($validated['permissions'] ?? []);
@@ -220,6 +173,7 @@ class UserController extends Controller
     {
         $this->checkPermission('user.delete');
         $user = User::where('uuid', $id)->firstOrFail();
+        abort_if($user->hasAnyRole(['admin', 'super admin']), 403, 'Akun administrator dilindungi.');
 
         try {
             if (! $user->karyawan()->exists()) {

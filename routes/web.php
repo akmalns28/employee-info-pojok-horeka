@@ -40,6 +40,7 @@ Route::middleware(['auth', 'keycloak.access'])->group(function () {
     Route::post('lengkapi-data', [UserController::class, 'updateProfile'])->name('pendaftaran.update');
 
     Route::resource('karyawan', KaryawanController::class)->only(['index', 'show']);
+    Route::post('karyawan/get-all-karyawan', [KaryawanController::class, 'getAllKaryawan'])->name('karyawan.getAllKaryawan');
     Route::post('/karyawan/export-qrcode', [KaryawanController::class, 'exportQrCode'])->name('karyawan.exportQrCode');
     Route::post('/karyawan/export-qrcode-zip', [KaryawanController::class, 'exportQrCodeZip'])->name('karyawan.exportQrCodeZip');
 
@@ -51,14 +52,14 @@ Route::middleware(['auth', 'keycloak.access'])->group(function () {
 
         Route::resource('user', UserController::class)->except(['show', 'create']);
         Route::post('user/get-all-user', [UserController::class, 'getAllUser'])->name('user.getAllUser');
-        Route::resource('departemen', DepartemenController::class)->except(['show', 'create']);
+        Route::resource('departemen', DepartemenController::class)->except(['show']);
         Route::post('departemen/get-all-departemen', [DepartemenController::class, 'getAllDepartemen'])->name('departemen.getAllDepartemen');
         Route::resource('divisi', DivisiController::class)->except(['show', 'create']);
         Route::resource('posisi', PosisiController::class)->except(['show', 'create']);
         Route::post('posisi/get-all-posisi', [PosisiController::class, 'getAllPosisi'])->name('posisi.getAllPosisi');
-        Route::resource('permissions', PermissionsController::class);
+        Route::resource('permissions', PermissionsController::class)->except('show');
         Route::post('permissions/get-all-permissions', [PermissionsController::class, 'getAllPermissions'])->name('permissions.getAllPermissions');
-        Route::resource('role', RoleController::class);
+        Route::resource('role', RoleController::class)->except('show');
         Route::post('role/get-all-role', [RoleController::class, 'getAllRole'])->name('role.getAllRole');
     });
 });

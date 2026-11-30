@@ -6,6 +6,7 @@ use App\Models\Departemen;
 use App\Models\Karyawan;
 use App\Models\Posisi;
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Firebase\JWT\JWT;
@@ -220,13 +221,73 @@ class KeycloakAuthenticationTest extends TestCase
         $link = ['user' => $user->uuid, 'subject' => $user->keycloak_subject];
 
         $this->artisan('keycloak:link', [...$link, '--employee' => $otherEmployee->uuid])->assertFailed();
-        $this->artisan('keycloak:link', [...$link, '--employee' => $ownEmployee->uuid])->assertSuccessful();
-        $this->assertNull($otherEmployee->fresh()->user_uuid);
-
+        $this->assertNull($ownEmployee->fresh()->user_uuid);
         $this->completeSso($this->startSso())->assertRedirect(route('home'));
+        $this->assertSame($user->uuid, $ownEmployee->fresh()->user_uuid);
+        $this->assertNull($otherEmployee->fresh()->user_uuid);
         $this->get(route('home'))->assertRedirect(route('karyawan.idCard', 'own-card'));
         $this->get(route('karyawan.idCard', 'own-card'))->assertOk();
         $this->get(route('karyawan.idCard', 'other-card'))->assertNotFound();
+    }
+
+    public function test_seeded_accounts_enroll_once_with_a_verified_email(): void
+    {
+        config(['initial-data.path' => null, 'initial-data.use_samples' => true]);
+        $this->seed(DatabaseSeeder::class);
+        $employee = Karyawan::sole();
+        $employeeAccount = User::where('email', $employee->email)->sole();
+        $administrator = User::where('email', self::ADMIN_EMAIL)->sole();
+
+        $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL, 'email_verified' => false])->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertSame(self::ADMIN_EMAIL, $administrator->fresh()->keycloak_enrollment_email);
+        $this->assertNull($administrator->fresh()->keycloak_subject);
+
+        $this->completeSso($this->startSso(), ['email' => strtoupper(self::ADMIN_EMAIL)])->assertRedirect(route('home'));
+        $this->assertAuthenticatedAs($administrator);
+        $this->assertTrue($administrator->fresh()->hasRole('admin'));
+        $this->assertNull($administrator->fresh()->keycloak_enrollment_email);
+        $this->post(route('logout'));
+
+        $this->completeSso($this->startSso(), ['email' => $employee->email, 'sub' => 'initial-employee'])->assertRedirect(route('home'));
+        $this->assertAuthenticatedAs($employeeAccount);
+        $this->assertTrue($employeeAccount->fresh()->hasRole('Employee'));
+        $this->assertSame($employeeAccount->uuid, $employee->fresh()->user_uuid);
+        $this->assertNull($employeeAccount->fresh()->keycloak_enrollment_email);
+        $this->get(route('home'))->assertRedirect(route('karyawan.idCard', $employee->slug_nama));
+        $this->post(route('logout'));
+
+        $this->completeSso($this->startSso(), ['email' => $employee->email, 'sub' => 'different-employee'])->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 2);
+    }
+
+    public function test_automatic_link_rejects_an_employee_owned_by_another_account(): void
+    {
+        $owner = User::create(['slug' => 'owner', 'nama_depan' => 'Owner', 'email' => 'owner@example.test', 'password' => 'test-password']);
+        $employee = Karyawan::create([
+            'nip' => '0001', 'uuid_posisi' => $this->employeePosition()->uuid, 'user_uuid' => $owner->uuid,
+            'nama_depan' => 'Employee', 'email' => 'employee@example.test',
+        ]);
+
+        $this->completeSso($this->startSso())->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 1);
+        $this->assertSame($owner->uuid, $employee->fresh()->user_uuid);
+    }
+
+    public function test_automatic_link_does_not_move_an_account_to_a_second_employee(): void
+    {
+        $position = $this->employeePosition();
+        $first = Karyawan::create(['nip' => '0001', 'uuid_posisi' => $position->uuid, 'nama_depan' => 'First', 'email' => 'employee@example.test']);
+        $second = Karyawan::create(['nip' => '0002', 'uuid_posisi' => $position->uuid, 'nama_depan' => 'Second', 'email' => 'other@example.test']);
+
+        $this->completeSso($this->startSso())->assertRedirect(route('login'));
+        $user = User::sole();
+        $this->assertSame($user->uuid, $first->fresh()->user_uuid);
+        $this->completeSso($this->startSso(), ['email' => $second->email])->assertRedirect(route('login'));
+        $this->assertSame($first->email, $user->fresh()->email);
+        $this->assertNull($second->fresh()->user_uuid);
     }
 
     public function test_inactive_employee_email_cannot_bootstrap_an_administrator(): void

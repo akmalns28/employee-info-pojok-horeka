@@ -19,8 +19,9 @@ its sole audience and include the verified email claim. Apply the users
 migration before deploying SSO and seed roles and permissions on a fresh database.
 
 Set `DEFAULT_ADMIN_EMAIL` to a verified realm email to bootstrap administrator
-access. If that email already belongs to a local account, link its existing UUID
-to the subject confirmed in Keycloak before signing in:
+access. The seeded administrator and employee accounts enroll on their first
+verified sign-in. For an existing local account that has yet to enroll or be
+linked, link its UUID to the subject confirmed in Keycloak before signing in:
 
 ```sh
 php artisan keycloak:link <local-user-uuid> <keycloak-subject>
@@ -29,9 +30,9 @@ php artisan keycloak:link <local-user-uuid> <keycloak-subject>
 The first sign-in to a prelinked account must also match its verified email.
 New non-admin accounts can request access by signing in once. An application
 administrator then assigns a role or permission in the User screen. The same
-screen can deactivate an account. To give an authorized employee access to
-their own ID card, add `--employee=<local-employee-uuid>` to the link command.
-This requires matching emails and preserves existing employee links.
+screen can deactivate an account. Verified sign-in matches the user to an
+employee by email. Conflicting links require administrator review. The link
+command can also verify a known employee record with `--employee=<local-employee-uuid>`.
 
 Keycloak may ask users to confirm SSO logout.
 [Keycloak logout documentation](https://www.keycloak.org/securing-apps/oidc-layers)
@@ -53,6 +54,39 @@ organization assignments.
 Employee spreadsheet imports accept names or codes in the `posisi` and `divisi`
 columns. Add a `departemen` column when those values match more than one
 hierarchy. Format spreadsheet NIP cells as text to preserve leading zeros.
+
+## Initial data
+
+Apply migrations and run `php artisan db:seed`. The seeders add missing roles,
+permissions, organization records, and roster accounts while preserving existing
+records and assignments. Keycloak sign-in activates seeded account enrollment.
+
+Set `INITIAL_DATA_PATH` to a deployment-local JSON file to load your organization
+and roster. Keep the file outside version control. Use department codes at the
+top level, division codes within each department, and position codes within each
+division. Supply `employees` and `departments` as arrays, including empty arrays
+when there are no records to add. Keep `employee_number` a string.
+
+```json
+{
+  "departments": [{
+    "code": "OPS", "name": "Operations",
+    "divisions": [{
+      "code": "FIELD", "name": "Field",
+      "positions": [{"code": "STAFF", "name": "Staff"}]
+    }]
+  }],
+  "employees": [{
+    "employee_number": "000007", "first_name": "Sample", "last_name": "Employee",
+    "email": "staff@example.test", "phone": "0000000007",
+    "department_code": "OPS", "division_code": "FIELD", "position_code": "STAFF"
+  }]
+}
+```
+
+Each record can set `is_active` to `false`. With no roster configured, an empty
+local or testing database receives sample data. Set `INITIAL_DATA_USE_SAMPLES`
+to override that default.
 
 ## About Laravel
 

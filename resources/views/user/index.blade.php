@@ -1,104 +1,51 @@
 @extends('layouts.app')
-@section('title')
-    User
-@endsection
-@section('header')
-    User
-@endsection
-@section('sub header')
-    User
-@endsection
+
+@section('title', 'User')
+@section('header', 'User')
+@section('sub header', 'Data Master')
 
 @section('content')
-    <div class="card">
-        <div class="card-body pt-2">
-            <div class="table-responsive">
-                <table class="table" id="datatable" style="width:100%">
-                    <thead>
-                        <tr>
-                            <th>No</th>
-                            <th>Nama Lengkap</th>
-                            <th>Email</th>
-                            <th>Aksi</th>
-                        </tr>
-                    </thead>
-                </table>
-            </div>
-        </div>
+    @include('management.notices')
+    <div class="card management-card">
+        <x-management-toolbar table-id="users-table" search-label="Cari nama atau email">
+            <select class="form-select form-select-sm" name="status" data-table-filter aria-label="Status">
+                <option value="">Semua status</option>
+                <option value="1">Aktif</option>
+                <option value="0">Nonaktif</option>
+            </select>
+        </x-management-toolbar>
+        <table id="users-table" class="table table-sm table-vcenter management-table" data-management-table
+            data-source="{{ route('user.getAllUser') }}" data-filename="users">
+            <thead>
+                <tr>
+                    <th scope="col" data-column="full_name">Nama</th>
+                    <th scope="col" data-column="email">Email</th>
+                    <th scope="col" data-column="status" data-no-search>Status</th>
+                    <th scope="col" data-column="action" data-no-order data-no-search>Aksi</th>
+                </tr>
+            </thead>
+        </table>
     </div>
 @endsection
 
 @push('scripts')
-    <!-- jQuery -->
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-
-    <!-- DataTables -->
-    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
-
-    <!-- Bootstrap 5 styling -->
-    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
     <script>
-        $.ajaxSetup({
-            headers: {
-                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-            }
-        });
-        $(document).ready(function() {
+        document.addEventListener('management:table-ready', ({ detail: { element, table: datatable } }) => {
+            if (element.id !== 'users-table') return;
+            const $ = window.jQuery;
+            const userUrl = @json(route('user.update', ':uuid'));
+            const editUserUrl = @json(route('user.edit', ':uuid'));
+            const modal = window.tabler.Modal.getOrCreateInstance(document.getElementById('modal-edit'));
+            $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content } });
 
-            let datatable = $('#datatable').DataTable({
-                processing: true,
-                serverSide: true,
-                ajax: {
-                    url: "{{ route('user.getAllUser') }}",
-                    type: "POST",
-                    data: {
-                        _token: "{{ csrf_token() }}"
-                    }
-                },
-                columns: [{
-                        data: 'DT_RowIndex',
-                        orderable: false,
-                        searchable: false,
-                        width: "5%",
-                    },
-                    {
-                        data: 'nama_depan',
-                        name: 'nama_depan',
-                        render: function(data, type, row) {
-                            let namaBelakang = row.nama_belakang ? row.nama_belakang : '';
-                            return data + ' ' + namaBelakang;
-                        }
-                    },
-                    {
-                        data: 'email',
-                        name: 'email',
-                    },
-                    {
-                        data: 'action',
-                        name: 'action',
-                        orderable: false,
-                        searchable: false,
-                        width: "20%",
-                    }
-                ]
-            });
-
-            $('#refreshData').click(async () => {
-                $('#refreshData').attr('disabled', true)
-                await refreshData(datatable)
-                $('#refreshData').attr('disabled', false)
-            })
-
-            async function refreshData(table) {
-                await new Promise((resolve) => {
-                    table.ajax.reload(resolve)
-                })
+            function refreshData(table) {
+                table.ajax.reload(null, false);
             }
 
             //delete
-            $('#datatable').on('click', '.delete-button', function() {
+            $('#users-table').on('click', '.delete-button', function() {
 
-                let table = $('#datatable').DataTable();
+                const table = datatable;
                 let data = table.row($(this).closest('tr')).data();
 
                 Swal.fire({
@@ -113,7 +60,7 @@
                     if (result.isConfirmed) {
 
                         $.ajax({
-                            url: '/user/' + data.uuid,
+                            url: userUrl.replace(':uuid', data.uuid),
                             type: 'DELETE',
                             beforeSend: () => {
                                 $('.delete-button').prop('disabled', true);
@@ -128,8 +75,7 @@
                                 );
                             },
                             error: function(xhr, status, errors) {
-                                var errors = xhr.responseJSON.errors;
-                                btn.removeAttr('disabled').text('Hapus')
+
                                 showErrorToast("Data Gagal Dihapus",
                                     `${window.location.origin}/assets/static/icon/error.svg`
                                 )
@@ -146,12 +92,12 @@
 
             //edit
             $(document).ready(function() {
-                let table = $('#datatable').DataTable();
+                const table = datatable;
 
-                $('#datatable').on('click', '.edit-button', function() {
+                $('#users-table').on('click', '.edit-button', function() {
                     let data = table.row($(this).closest('tr')).data();
 
-                    $.get("{{ url('/user') }}/" + data.uuid + "/edit", function(user) {
+                    $.get(editUserUrl.replace(':uuid', data.uuid), function(user) {
                         openEditModal(user);
                     });
                 });
@@ -210,7 +156,7 @@
                     $('#editCheckPermissionAll').prop('checked', total === checked);
                 }
 
-                const rolesData = @json($roles->load('permissions'));
+                const rolesData = @json($roles);
 
                 function applyRolePermissions(roleName) {
                     $('.permission-checkbox')
@@ -222,7 +168,7 @@
 
                     if (role && role.permissions) {
                         role.permissions.forEach(function(permission) {
-                            $('.permission-checkbox[value="' + permission.name + '"]')
+                            $('.permission-checkbox').filter((_, input) => input.value === permission.name)
                                 .prop('checked', true)
                                 .prop('disabled', true)
                                 .addClass('role-permission');
@@ -239,6 +185,8 @@
                 function openEditModal(user) {
                     $('.is-invalid').removeClass('is-invalid');
                     $('.invalid-feedback').text('');
+                    const accessDetails = document.getElementById('user-access-details');
+                    if (accessDetails) accessDetails.open = false;
 
                     $('#edit_uuid').val(user.uuid);
                     $('#edit_nama_depan').val(user.nama_depan);
@@ -261,7 +209,7 @@
                         user.roles[0].name :
                         '';
 
-                    $('#edit_role').val(roleName);
+                    $('#edit_role').val(roleName).prop('disabled', user.protected_role);
 
                     applyRolePermissions(roleName);
 
@@ -271,7 +219,7 @@
                                 permission.name :
                                 permission;
 
-                            $('.permission-checkbox[value="' + value + '"]:not(.role-permission)')
+                            $('.permission-checkbox:not(.role-permission)').filter((_, input) => input.value === value)
                                 .prop('checked', true);
                         });
                     }
@@ -279,7 +227,7 @@
                     updateEditGroupChecks();
                     updateEditAllCheck();
 
-                    $('#modal-edit').modal('show');
+                    modal.show();
                 }
 
                 // Submit Form
@@ -289,14 +237,14 @@
                     let formData = new FormData(this);
 
                     $.ajax({
-                        url: '/user/' + uuid,
+                        url: userUrl.replace(':uuid', uuid),
                         method: 'POST',
                         data: formData,
                         processData: false,
                         contentType: false,
                         success: function(res) {
                             refreshData(datatable);
-                            $('#modal-edit').modal('hide');
+                            modal.hide();
                             showSuccessToast(
                                 "Data Berhasil Diubah",
                                 `${window.location.origin}/assets/static/icon/success.svg`
@@ -308,6 +256,10 @@
                                 $.each(errors, function(key, value) {
                                     $(`#edit_${key}`).addClass('is-invalid');
                                     $(`#error_${key}`).text(value[0]);
+                                    if (key === 'role' || key.startsWith('permissions')) {
+                                        const details = document.getElementById('user-access-details');
+                                        if (details) details.open = true;
+                                    }
                                 });
                             }
                             showErrorToast(
@@ -325,167 +277,94 @@
 
 
 @push('modal')
-    <div class="modal modal-blur fade" id="modal-edit" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg" role="document">
-            <form id="editForm">
+    <div class="modal modal-blur fade" id="modal-edit" tabindex="-1" aria-labelledby="user-editor-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <form id="editForm" class="modal-content management-form">
                 @csrf
                 @method('PUT')
                 <input type="hidden" id="edit_uuid" name="uuid">
+                <div class="modal-header">
+                    <h2 class="modal-title" id="user-editor-title">Edit User</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
 
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Edit User</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-
-                    <div class="modal-body">
-                        <div class="col-md-12">
-                            <div class="card-header mb-4">
-                                <ul class="nav nav-tabs card-header-tabs nav-fill" data-bs-toggle="tabs" role="tablist">
-                                    <li class="nav-item" role="presentation">
-                                        <a href="#tabs-dataDiri-5" class="nav-link active" data-bs-toggle="tab"
-                                            aria-selected="true" role="tab">Data Diri</a>
-                                    </li>
-                                    @haspermission('permission.edit')
-                                        <li class="nav-item" role="presentation">
-                                            <a href="#tabs-permission-5" class="nav-link" data-bs-toggle="tab"
-                                                aria-selected="false" role="tab" tabindex="-1">Permission</a>
-                                        </li>
-                                    @endhaspermission
-                                </ul>
+                <div class="modal-body p-3">
+                    <div class="row g-3">
+                        <div class="col-12 d-flex align-items-center gap-3">
+                            <img id="edit_avatar_preview" class="avatar rounded-circle" alt="">
+                            <div class="flex-grow-1">
+                                <label class="form-label" for="edit_avatar">Avatar</label>
+                                <input type="file" id="edit_avatar" name="avatar" class="form-control form-control-sm" accept="image/*">
+                                <div class="invalid-feedback" id="error_avatar"></div>
                             </div>
-                            <div class="card-body">
-                                <div class="tab-content">
-                                    <div class="tab-pane active show" id="tabs-dataDiri-5" role="tabpanel">
-                                        <div>
-                                            <div class="mb-3">
-                                                <div class="mt-2 text-center">
-                                                    <img id="edit_avatar_preview"
-                                                        class="avatar avatar-xl rounded-circle">
-                                                </div>
-                                                <label class="form-label">Avatar</label>
-                                                <input type="file" id="edit_avatar" name="avatar" class="form-control"
-                                                    accept="image/*">
-                                                <div class="invalid-feedback" id="error_avatar"></div>
-
-                                            </div>
-
-                                            <div class="mb-3">
-                                                <label class="form-label">Nama Depan</label>
-                                                <input type="text" id="edit_nama_depan" name="nama_depan"
-                                                    class="form-control">
-                                                <div class="invalid-feedback" id="error_nama_depan"></div>
-                                            </div>
-
-                                            <div class="mb-3">
-                                                <label class="form-label">Nama Belakang</label>
-                                                <input type="text" id="edit_nama_belakang" name="nama_belakang"
-                                                    class="form-control">
-                                                <div class="invalid-feedback" id="error_nama_belakang"></div>
-                                            </div>
-
-                                            <div class="mb-3">
-                                                <label class="form-label">Email</label>
-                                                <input type="email" id="edit_email" name="email" class="form-control">
-                                                <div class="invalid-feedback" id="error_email"></div>
-                                            </div>
-
-                                            <div class="mb-3">
-                                                <label for="edit_is_active" class="form-label">Status Akun</label>
-                                                <select id="edit_is_active" name="is_active" class="form-select">
-                                                    <option value="1">Aktif</option>
-                                                    <option value="0">Nonaktif</option>
-                                                </select>
-                                                <div class="invalid-feedback" id="error_is_active"></div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    @haspermission('permission.edit')
-                                        <div class="tab-pane" id="tabs-permission-5" role="tabpanel">
-                                            <div>
-                                                {{-- role --}}
-                                                <div class="col-12 mb-3">
-                                                    <div class="form-group">
-                                                        <label for="edit_role">Role</label>
-                                                        <select id="edit_role" name="role" class="form-select">
-                                                            <option value="">-- Pilih Role --</option>
-                                                            @foreach ($roles as $role)
-                                                                <option value="{{ $role->name }}">
-                                                                    {{ Str::title($role->name) }}
-                                                                </option>
-                                                            @endforeach
-                                                        </select>
-                                                        <small class="text-danger" id="error_role"></small>
-                                                    </div>
-                                                </div>
-                                                <!-- Permissions -->
-                                                <div class="col-12">
-                                                    <!-- CHECK ALL -->
-                                                    <div class="form-check">
-                                                        <input type="checkbox" class="form-check-input"
-                                                            id="editCheckPermissionAll">
-                                                        <label class="form-check-label">All</label>
-                                                    </div>
-
-                                                    <hr>
-
-                                                    @php $i = 1; @endphp
-                                                    @foreach ($permission_groups as $group)
-                                                        <div class="d-flex mb-3">
-
-                                                            <!-- GROUP -->
-                                                            <div class="col-3">
-                                                                <div class="form-check">
-                                                                    <input type="checkbox"
-                                                                        class="form-check-input group-check"
-                                                                        data-group="group-{{ $i }}">
-                                                                    <label class="form-check-label">
-                                                                        {{ Str::title($group->name) }}
-                                                                    </label>
-                                                                </div>
-                                                            </div>
-
-                                                            <!-- PERMISSIONS -->
-                                                            <div
-                                                                class="d-flex flex-wrap gap-3 col-9 group-{{ $i }}">
-                                                                @php
-                                                                    $permissions = App\Http\Controllers\UserController::getpermissionsByGroupName(
-                                                                        $group->name,
-                                                                    );
-                                                                @endphp
-
-                                                                @foreach ($permissions as $permission)
-                                                                    <div class="form-check form-switch" style="width:100px;">
-                                                                        <input type="checkbox"
-                                                                            class="form-check-input permission-checkbox"
-                                                                            name="permissions[]"
-                                                                            value="{{ $permission->name }}">
-                                                                        <label class="form-check-label">
-                                                                            {{ Str::headline(Str::after($permission->name, '.')) }}
-                                                                        </label>
-                                                                    </div>
-                                                                @endforeach
-                                                            </div>
-
-                                                        </div>
-                                                        @php $i++; @endphp
-                                                    @endforeach
-
-                                                </div>
-                                            </div>
-                                        </div>
-                                    @endhaspermission
-
-                                </div>
-                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="edit_nama_depan">Nama Depan</label>
+                            <input type="text" id="edit_nama_depan" name="nama_depan" class="form-control form-control-sm" required>
+                            <div class="invalid-feedback" id="error_nama_depan"></div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="edit_nama_belakang">Nama Belakang</label>
+                            <input type="text" id="edit_nama_belakang" name="nama_belakang" class="form-control form-control-sm">
+                            <div class="invalid-feedback" id="error_nama_belakang"></div>
+                        </div>
+                        <div class="col-sm-8">
+                            <label class="form-label" for="edit_email">Email</label>
+                            <input type="email" id="edit_email" name="email" class="form-control form-control-sm" required>
+                            <div class="invalid-feedback" id="error_email"></div>
+                        </div>
+                        <div class="col-sm-4">
+                            <label for="edit_is_active" class="form-label">Status Akun</label>
+                            <select id="edit_is_active" name="is_active" class="form-select form-select-sm">
+                                <option value="1">Aktif</option>
+                                <option value="0">Nonaktif</option>
+                            </select>
+                            <div class="invalid-feedback" id="error_is_active"></div>
                         </div>
                     </div>
 
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-danger" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-primary ms-auto">Simpan</button>
-                    </div>
+                    @can('permission.edit')
+                        <details class="border rounded mt-3 p-2" id="user-access-details">
+                            <summary class="fw-semibold">Role dan izin langsung</summary>
+                            <div class="mt-2">
+                                <label class="form-label" for="edit_role">Role</label>
+                                <select id="edit_role" name="role" class="form-select form-select-sm">
+                                    <option value="">Tanpa role</option>
+                                    @foreach ($roles as $role)
+                                        <option value="{{ $role->name }}">{{ Str::title($role->name) }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="invalid-feedback" id="error_role"></div>
+                            </div>
+
+                            <label class="form-check my-2">
+                                <input type="checkbox" class="form-check-input" id="editCheckPermissionAll">
+                                <span class="form-check-label">Pilih semua izin langsung</span>
+                            </label>
+                            <div class="permission-grid">
+                                @foreach ($permissionGroups as $module => $permissions)
+                                    <fieldset class="permission-module border rounded p-2 group-{{ $loop->iteration }}">
+                                        <legend class="float-none w-auto px-1 mb-1 fs-4">{{ Str::headline($module ?: 'Lainnya') }}</legend>
+                                        <label class="form-check mb-1">
+                                            <input type="checkbox" class="form-check-input group-check" data-group="group-{{ $loop->iteration }}">
+                                            <span class="form-check-label fw-medium">Pilih semua</span>
+                                        </label>
+                                        @foreach ($permissions as $permission)
+                                            <label class="form-check mb-1">
+                                                <input type="checkbox" class="form-check-input permission-checkbox" name="permissions[]" value="{{ $permission->name }}">
+                                                <span class="form-check-label">{{ Str::headline(Str::after($permission->name, '.')) }}</span>
+                                            </label>
+                                        @endforeach
+                                    </fieldset>
+                                @endforeach
+                            </div>
+                        </details>
+                    @endcan
+                </div>
+
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary">Simpan</button>
                 </div>
             </form>
         </div>

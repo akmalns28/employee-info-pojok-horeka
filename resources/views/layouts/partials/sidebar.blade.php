@@ -1,151 +1,62 @@
-<aside class="navbar navbar-vertical navbar-expand-lg navbar-transparent">
+<aside class="navbar navbar-vertical navbar-expand-lg app-sidebar" aria-label="Navigasi utama">
     <div class="container-fluid">
-        <!-- BEGIN NAVBAR TOGGLER -->
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu"
-            aria-controls="sidebar-menu" aria-expanded="false" aria-label="Toggle navigation">
+            aria-controls="sidebar-menu" aria-expanded="false" aria-label="Buka navigasi">
             <span class="navbar-toggler-icon"></span>
         </button>
-        <!-- END NAVBAR TOGGLER -->
-        <!-- BEGIN NAVBAR LOGO -->
-        <div class="navbar-brand navbar-brand-autodark">
-            <h2 class="mb-0 fs-3 text-center text-wrap">{{ config('app.name') }}</h2>
-        </div>
-        <!-- END NAVBAR LOGO -->
+        <a class="navbar-brand navbar-brand-autodark app-brand" href="{{ route('home') }}">
+            <img src="{{ asset('assets/static/icon/favicon.png') }}" alt="" width="28" height="28" class="rounded" aria-hidden="true">
+            <span>{{ config('app.name') }}</span>
+        </a>
         <div class="collapse navbar-collapse" id="sidebar-menu">
-            <!-- BEGIN NAVBAR MENU -->
-            <ul class="navbar-nav pt-lg-3">
-
-                <li class="nav-item {{ Route::is('dashboard') ? 'active' : '' }}">
-                    @can('dashboard.view')
-                        <a class="nav-link" href="{{ route('dashboard') }}">
-                            <span class="nav-link-icon d-md-none d-lg-inline-block">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    class="icon icon-tabler icons-tabler-outline icon-tabler-dashboard">
-                                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                                    <path d="M10 13a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
-                                    <path d="M13.45 11.55l2.05 -2.05" />
-                                    <path d="M6.4 20a9 9 0 1 1 11.2 0l-11.2 0" />
-                                </svg></span>
-                            <span class="nav-link-title"> Dashboard </span>
-                        </a>
-                    @endcan
-
-                </li>
-                @hasanyrole(['super admin', 'admin'])
-                    <li
-                        class="nav-item dropdown {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'active' : '' }}">
-                        <a class="nav-link dropdown-toggle {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}"
-                            href="#navbar-layout" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button"
-                            aria-expanded="false">
-                            <span class="nav-link-icon d-md-none d-lg-inline-block">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    class="icon icon-tabler icons-tabler-outline icon-tabler-database">
-                                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                                    <path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0" />
-                                    <path d="M4 6v6a8 3 0 0 0 16 0v-6" />
-                                    <path d="M4 12v6a8 3 0 0 0 16 0v-6" />
-                                </svg></span>
-                            <span class="nav-link-title">Data Master</span>
-                        </a>
-                        <div
-                            class="dropdown-menu {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}">
-                            <div class="dropdown-menu-columns">
-                                <div class="dropdown-menu-column">
-                                    @php($user = auth()->user())
-
-                                    @if ($user->can('permission.view'))
-
-                                    <a class="dropdown-item {{ Route::is('permission*') ? 'active' : '' }}"
-                                            href="{{ route('permissions.index') }}">
-                                            Permission
-                                        </a>
-                                    @endif
-                                    
-                                    
-
-                                    @if ($user->can('role.view'))
-                                        <a class="dropdown-item {{ Route::is('role*') ? 'active' : '' }}"
-                                            href="{{ route('role.index') }}">
-                                            Role
-                                        </a>
-                                    @endif
-
-                                    <a class="dropdown-item {{ Route::is('divisi.*') ? 'active' : '' }}"
-                                        href="{{ route('divisi.index') }}">Divisi</a>
-
-                                    @if ($user->can('departemen.view'))
-                                        <a class="dropdown-item {{ Route::is('departemen*') ? 'active' : '' }}"
-                                            href="{{ route('departemen.index') }}">
-                                            Departemen
-                                        </a>
-                                    @endif
-
-                                     @if ($user->can('posisi.view'))
-
-                                    <a class="dropdown-item {{ Route::is('posisi*') ? 'active' : '' }}"
-                                            href="{{ route('posisi.index') }}">
-                                            Posisi
-                                        </a>
-                                    @endif
-
-                                    @if ($user->can('user.view'))
-                                        <a class="dropdown-item {{ Route::is('user*') ? 'active' : '' }}"
-                                            href="{{ route('user.index') }}">
-                                            User
-                                        </a>
-                                    @endif
-                                </div>
-                            </div>
-                        </div>
-                    </li>
-                @endhasanyrole
-
-                <hr class="my-2">
-                <li class="nav-item {{ Route::is('karyawan.*') ? 'active' : '' }}">
-                    @can('karyawan.view')
-                        <a class="nav-link" href="{{ route('karyawan.index') }}">
-                            <span class="nav-link-icon d-md-none d-lg-inline-block">
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    class="icon icon-tabler icons-tabler-outline icon-tabler-user-square-rounded">
-                                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                                    <path d="M12 13a3 3 0 1 0 0 -6a3 3 0 0 0 0 6" />
-                                    <path
-                                        d="M12 3c7.2 0 9 1.8 9 9c0 7.2 -1.8 9 -9 9c-7.2 0 -9 -1.8 -9 -9c0 -7.2 1.8 -9 9 -9" />
-                                    <path d="M6 20.05v-.05a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v.05" />
-                                </svg></span>
-                            <span class="nav-link-title"> Karyawan </span>
-                        </a>
-                    @endcan
-
-                </li>
-
-
-                <li class="nav-item">
-                    <form id="logout-form" action="{{ route('logout') }}" method="POST" class="d-none">
-                        @csrf
-                    </form>
-                    <a class="nav-link" href="#"
-                        onclick="event.preventDefault(); document.getElementById('logout-form').submit();">
-                        <span class="nav-link-icon d-md-none d-lg-inline-block">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"
-                                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                stroke-linecap="round" stroke-linejoin="round"
-                                class="text-danger icon icon-tabler icons-tabler-outline icon-tabler-logout">
-                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                                <path
-                                    d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" />
-                                <path d="M9 12h12l-3 -3" />
-                                <path d="M18 15l3 -3" />
+            <ul class="navbar-nav app-navigation">
+                @can('dashboard.view')
+                    <li @class(['nav-item', 'active' => Route::is('dashboard')])>
+                        <a class="nav-link" href="{{ route('dashboard') }}" @if (Route::is('dashboard')) aria-current="page" @endif>
+                            <svg class="icon me-2" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4m1.45-3.45 2.05-2.05M6.4 20a9 9 0 1 1 11.2 0z"/>
                             </svg>
-                        </span>
-                        <span class="nav-link-title text-danger"> Keluar </span>
-                    </a>
+                            Dashboard
+                        </a>
+                    </li>
+                @endcan
+                @can('karyawan.view')
+                    <li @class(['nav-item', 'active' => Route::is('karyawan.*')])>
+                        <a class="nav-link" href="{{ route('karyawan.index') }}" @if (Route::is('karyawan.*')) aria-current="page" @endif>
+                            <svg class="icon me-2" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0-10c7.2 0 9 1.8 9 9s-1.8 9-9 9-9-1.8-9-9 1.8-9 9-9m-6 17.05V20a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v.05"/>
+                            </svg>
+                            Karyawan
+                        </a>
+                    </li>
+                @endcan
+                @hasanyrole(['super admin', 'admin'])
+                    <li class="app-navigation-heading text-secondary">Data Master</li>
+                    @foreach ([
+                        ['departemen.index', 'Departemen & Divisi', 'departemen.view', ['departemen.*', 'divisi.*']],
+                        ['posisi.index', 'Posisi', 'posisi.view', ['posisi.*']],
+                        ['user.index', 'User', 'user.view', ['user.*']],
+                        ['role.index', 'Role & Permission', 'role.view', ['role.*', 'permissions.*']],
+                    ] as [$destination, $label, $ability, $routes])
+                        @can($ability)
+                            <li @class(['nav-item', 'active' => Route::is(...$routes)])>
+                                <a class="nav-link" href="{{ route($destination) }}" @if (Route::is(...$routes)) aria-current="page" @endif>
+                                    {{ $label }}
+                                </a>
+                            </li>
+                        @endcan
+                    @endforeach
+                @endhasanyrole
+                <li class="nav-item app-navigation-exit">
+                    <form action="{{ route('logout') }}" method="POST">
+                        @csrf
+                        <button type="submit" class="nav-link btn btn-link text-danger w-100">
+                            <svg class="icon me-2" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M14 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-2m-5-4h12l-3-3m0 6 3-3"/>
+                            </svg>
+                            Keluar
+                        </button>
+                    </form>
                 </li>
             </ul>
         </div>

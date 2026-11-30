@@ -23,9 +23,9 @@ class Divisi extends Model
         return $this->belongsTo(Departemen::class, 'uuid_departemen', 'uuid');
     }
 
-    public function posisis(): HasMany
+    public function hasActiveDepartment(): bool
     {
-        return $this->hasMany(Posisi::class, 'divisi_uuid', 'uuid');
+        return $this->is_active && $this->departemen->is_active;
     }
 
     public function karyawans(): HasMany

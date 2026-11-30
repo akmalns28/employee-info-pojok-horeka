@@ -13,18 +13,18 @@ class RoleSeeder extends Seeder
      */
     public function run(): void
     {
-        $superAdmin = Role::findOrCreate('super admin', 'web');
-        $admin = Role::findOrCreate('admin', 'web');
-        $user = Role::findOrCreate('user', 'web');
+        $administratorPermissions = Permission::where('guard_name', 'web')->get();
 
-        // Ambil semua permission
-        $permissions = Permission::all();
-
-        // Berikan semua permission ke super admin dan admin
-        $superAdmin->givePermissionTo($permissions);
-        $admin->givePermissionTo($permissions);
-
-        // Jika ingin user hanya punya dashboard
-        $user->givePermissionTo(['karyawan.id card']);
+        foreach ([
+            'super admin' => $administratorPermissions,
+            'admin' => $administratorPermissions,
+            'user' => ['karyawan.id card'],
+            'Employee' => ['karyawan.id card'],
+        ] as $name => $permissions) {
+            $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+            if ($role->wasRecentlyCreated) {
+                $role->givePermissionTo($permissions);
+            }
+        }
     }
 }
