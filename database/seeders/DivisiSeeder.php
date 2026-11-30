@@ -19,7 +19,7 @@ class DivisiSeeder extends Seeder
                     [
                         'nama_divisi' => $division['name'],
                         'is_active' => $division['is_active'] ?? true,
-                    ]
+                    ],
                 );
             }
         }
