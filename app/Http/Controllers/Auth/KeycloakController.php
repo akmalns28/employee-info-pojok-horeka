@@ -94,9 +94,7 @@ class KeycloakController extends Controller
             }
 
             try {
-                $returnUrl = rtrim(config('app.url'), '/').'/login';
-
-                return $this->privateRedirect(redirect()->away($this->keycloak->logoutUrl($returnUrl, $idToken)));
+                return $this->privateRedirect(redirect()->away($this->keycloak->logoutUrl($idToken)));
             } catch (RuntimeException) {
                 return $this->loginError('Sesi aplikasi berakhir. Logout SSO tidak tersedia.');
             }

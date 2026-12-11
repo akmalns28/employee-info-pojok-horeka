@@ -12,6 +12,13 @@
 @section('content')
     <div class="card">
         <div class="card-body pt-2">
+            @can('permissions.create')
+                <div id="list-actions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-tambah">
+                        Tambah Permission
+                    </button>
+                </div>
+            @endcan
             <div class="table-responsive">
                 <table class="table" id="datatable" style="width:100%">
                     <thead>
@@ -59,6 +66,7 @@
             let datatable = $('#datatable').DataTable({
                 processing: true,
                 serverSide: true,
+                @include('layouts.partials.datatable-layout')
                 ajax: {
                     url: "{{ route('permissions.getAllPermissions') }}",
                     type: "POST"
@@ -89,12 +97,6 @@
                     }
                 ]
             });
-
-            $('#refreshData').click(async () => {
-                $('#refreshData').attr('disabled', true)
-                await refreshData(datatable)
-                $('#refreshData').attr('disabled', false)
-            })
 
             async function refreshData(table) {
                 await new Promise((resolve) => {

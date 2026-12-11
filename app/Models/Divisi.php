@@ -23,11 +23,6 @@ class Divisi extends Model
         return $this->belongsTo(Departemen::class, 'uuid_departemen', 'uuid');
     }
 
-    public function posisis(): HasMany
-    {
-        return $this->hasMany(Posisi::class, 'divisi_uuid', 'uuid');
-    }
-
     public function karyawans(): HasMany
     {
         return $this->hasMany(

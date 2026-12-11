@@ -41,7 +41,7 @@ class KeycloakAuthenticationTest extends TestCase
 
         $this->withoutVite();
         config([
-            'app.url' => 'https://employees.example.test',
+            'app.url' => 'https://internal.example.test',
             'app.default_admin_email' => self::ADMIN_EMAIL,
             'services.keycloak' => [
                 'base_url' => 'https://sso.example.test',
@@ -116,6 +116,8 @@ class KeycloakAuthenticationTest extends TestCase
             && $request['code_verifier'] === $verifier
             && $request['redirect_uri'] === self::REDIRECT_URI);
 
+        $sessionId = session()->getId();
+        $csrfToken = session()->token();
         $logout = $this->post(route('logout'));
         $logout->assertRedirect(self::ENDPOINT.'logout?'.http_build_query([
             'client_id' => 'employee-info',
@@ -123,6 +125,8 @@ class KeycloakAuthenticationTest extends TestCase
             'id_token_hint' => $this->idToken,
         ], encoding_type: PHP_QUERY_RFC3986))->assertHeader('Referrer-Policy', 'no-referrer');
         $logout->assertSessionMissing('keycloak.identity')->assertSessionMissing('keycloak.logout_hint');
+        $this->assertNotSame($sessionId, session()->getId());
+        $this->assertNotSame($csrfToken, session()->token());
         $this->assertGuest();
         $this->get(route('dashboard'))->assertRedirect(route('login'));
         $this->get('/auth/google')->assertNotFound();
@@ -132,9 +136,10 @@ class KeycloakAuthenticationTest extends TestCase
     {
         $this->completeSso($this->startSso(), ['email' => self::ADMIN_EMAIL])->assertRedirect(route('home'));
         session()->forget('keycloak.logout_hint');
+        config(['services.keycloak.post_logout_redirect_uri' => 'https://employee-info.pojokhoreka.com/login']);
 
         $this->post(route('logout'))
-            ->assertRedirect(self::ENDPOINT.'logout?client_id=employee-info&post_logout_redirect_uri=https%3A%2F%2Femployees.example.test%2Flogin')
+            ->assertRedirect(self::ENDPOINT.'logout?client_id=employee-info&post_logout_redirect_uri=https%3A%2F%2Femployee-info.pojokhoreka.com%2Flogin')
             ->assertSessionMissing('keycloak.identity');
         $this->assertGuest();
     }
@@ -232,32 +237,49 @@ class KeycloakAuthenticationTest extends TestCase
         $this->assertFalse($user->fresh()->hasRole('admin'));
     }
 
-    public function test_employee_can_open_only_their_linked_id_card(): void
+    public function test_employee_is_sent_to_their_linked_card_while_public_cards_remain_accessible(): void
     {
         $this->seed([PermissionSeeder::class, RoleSeeder::class]);
         $this->assertSsoRetry($this->completeSso($this->startSso()));
         $user = User::sole();
-        $user->assignRole('user');
+        $user->assignRole('employee');
+        $user->givePermissionTo('karyawan.view');
 
         $position = $this->employeePosition();
-        $ownEmployee = Karyawan::create(['nip' => '0001', 'uuid_posisi' => $position->uuid, 'nama_depan' => 'Own Card', 'email' => $user->email]);
-        $otherEmployee = Karyawan::create(['nip' => '0002', 'uuid_posisi' => $position->uuid, 'nama_depan' => 'Other Card', 'email' => 'other@example.test']);
+        $ownEmployee = $this->employee($position, [
+            'nip' => '0001', 'nama_depan' => 'Own Card', 'email' => $user->email, 'alamat' => 'Own Private Address',
+        ]);
+        $otherEmployee = $this->employee($position, [
+            'nip' => '0002', 'nama_depan' => 'Other Card', 'email' => 'other@example.test', 'alamat' => 'Other Private Address',
+        ]);
         $link = ['user' => $user->uuid, 'subject' => $user->keycloak_subject];
 
         $this->artisan('keycloak:link', [...$link, '--employee' => $otherEmployee->uuid])->assertFailed();
         $this->artisan('keycloak:link', [...$link, '--employee' => $ownEmployee->uuid])->assertSuccessful();
         $this->assertNull($otherEmployee->fresh()->user_uuid);
 
-        $this->completeSso($this->startSso())->assertRedirect(route('home'));
-        $this->get(route('home'))->assertRedirect(route('karyawan.idCard', 'own-card'));
-        $this->get(route('karyawan.idCard', 'own-card'))->assertOk();
-        $this->get(route('karyawan.idCard', 'other-card'))->assertNotFound();
+        $detail = route('karyawan.idCardDetail', $ownEmployee->uuid);
+        $this->get(route('karyawan.idCardLogin', $ownEmployee->slug_nama))->assertRedirect(route('keycloak.redirect'));
+        $this->completeSso($this->startSso())->assertRedirect($detail);
+        $this->get(route('home'))->assertRedirect($detail);
+        $ownDownload = route('karyawan.downloadQr', $ownEmployee->uuid);
+        $otherDownload = route('karyawan.downloadQr', $otherEmployee->uuid);
+        $this->get($detail)->assertOk()->assertSeeText(['Own Private Address', 'Download PDF', 'Download QR', 'Logout'])
+            ->assertSee($ownDownload);
+        $this->get($ownDownload)->assertOk()->assertHeader('Content-Disposition', 'attachment; filename=QR-own-card.png');
+        $this->get($otherDownload)->assertNotFound();
+        $this->get(route('karyawan.index'))->assertOk()->assertSee($ownDownload)->assertDontSee($otherDownload);
+        $this->get(route('karyawan.idCardDetail', $otherEmployee->uuid))->assertNotFound()
+            ->assertDontSee('Other Private Address');
+        $this->get(route('karyawan.idCard', 'own-card'))->assertOk()->assertDontSee('Own Private Address');
+        $this->get(route('karyawan.idCard', 'other-card'))->assertOk()->assertDontSee('Other Private Address');
+        $this->getJson(route('karyawan.show', $otherEmployee->nip))->assertForbidden();
     }
 
     public function test_inactive_employee_email_cannot_bootstrap_an_administrator(): void
     {
-        Karyawan::create([
-            'nip' => '0001', 'uuid_posisi' => $this->employeePosition()->uuid,
+        $this->employee($this->employeePosition(), [
+            'nip' => '0001',
             'nama_depan' => 'Inactive', 'email' => self::ADMIN_EMAIL, 'status' => false,
         ]);
 
@@ -274,7 +296,7 @@ class KeycloakAuthenticationTest extends TestCase
 
         $this->actingAs($user)->get(route('user.index'))->assertForbidden();
         $this->assertGuest();
-        $this->get(route('karyawan.idCard', 'another-employee'))->assertRedirect(route('login'));
+        $this->get(route('karyawan.idCard', 'another-employee'))->assertNotFound();
     }
 
     public function test_state_is_checked_before_token_exchange_and_consumed(): void
@@ -359,10 +381,15 @@ class KeycloakAuthenticationTest extends TestCase
 
     private function employeePosition(): Posisi
     {
-        $department = Departemen::create(['kode_departemen' => 'OPS', 'departemen' => 'Operations']);
-        $division = $department->divisis()->create(['kode_divisi' => 'FIELD', 'nama_divisi' => 'Field']);
+        return Posisi::create(['kode_posisi' => 'STAFF', 'nama_posisi' => 'Staff']);
+    }
 
-        return $division->posisis()->create(['kode_posisi' => 'STAFF', 'nama_posisi' => 'Staff']);
+    private function employee(Posisi $position, array $attributes): Karyawan
+    {
+        $department = Departemen::firstOrCreate(['kode_departemen' => 'OPS'], ['departemen' => 'Operations']);
+        $division = $department->divisis()->firstOrCreate(['kode_divisi' => 'FIELD'], ['nama_divisi' => 'Field']);
+
+        return Karyawan::create(['uuid_posisi' => $position->uuid, 'divisi_uuid' => $division->uuid, ...$attributes]);
     }
 
     private function generateSigningKey(): OpenSSLAsymmetricKey

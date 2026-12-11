@@ -12,6 +12,13 @@
 @section('content')
     <div class="card">
         <div class="card-body pt-2">
+            @can('role.create')
+                <div id="list-actions" hidden>
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-tambah">
+                        Tambah Role
+                    </button>
+                </div>
+            @endcan
             <div class="table-responsive">
                 <table class="table" id="datatable" style="width:100%">
                     <thead>
@@ -44,6 +51,7 @@
             let datatable = $('#datatable').DataTable({
                 processing: true,
                 serverSide: true,
+                @include('layouts.partials.datatable-layout')
                 ajax: {
                     url: "{{ route('role.getAllRole') }}",
                     type: "POST"
@@ -71,12 +79,6 @@
                         width: "20%"
                     }
                 ]
-            });
-
-            $('#refreshData').click(async () => {
-                $('#refreshData').attr('disabled', true);
-                await datatable.ajax.reload();
-                $('#refreshData').attr('disabled', false);
             });
 
             $('#datatable').on('click', '.delete-button', function() {

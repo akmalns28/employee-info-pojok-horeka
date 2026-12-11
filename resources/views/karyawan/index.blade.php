@@ -6,17 +6,6 @@
 @section('header')
     Karyawan
 @endsection
-@section('sub header')
-    Karyawan
-@endsection
-
-@if ($isEmployeeAdmin)
-    @section('header actions')
-        <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modal-import">Import Excel</button>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modal-tambah">Buat</button>
-    @endsection
-@endif
-
 @push('styles')
     <style>
         .export-check-wrapper {
@@ -37,92 +26,9 @@
 @endpush
 
 @section('content')
-    <form id="filterForm" method="GET">
-        <div class="row">
-            <div class="col-md-4">
-                <div class="mb-3">
-                    <label class="form-label">Cari</label>
-                    <div class="input-icon">
-                        <input type="search" id="search" name="search" class="form-control" value="{{ request()->string('search') }}" placeholder="Cari NIP, Nama, Email">
-                        <span class="input-icon-addon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-                                fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
-                                <path d="M21 21l-6 -6" />
-                            </svg>
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-md-4 col-xl-2">
-                <div class="mb-3">
-                    <label for="departemen_uuid" class="form-label">Departemen</label>
-                    <select id="departemen_uuid" name="departemen_uuid" class="form-select">
-                        <option value="all">Semua</option>
-                        @foreach ($departemen as $item)
-                            <option value="{{ $item->uuid }}" @selected(request('departemen_uuid') === $item->uuid)>{{ $item->departemen }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-
-            <div class="col-md-4 col-xl-2">
-                <div class="mb-3">
-                    <label class="form-label">Divisi</label>
-                    <select id="divisi_uuid" name="divisi_uuid" class="form-select">
-                        <option value="all">Semua</option>
-                        @foreach ($divisi as $item)
-                            <option value="{{ $item->uuid }}" @selected(request('divisi_uuid') === $item->uuid)>{{ $item->departemen?->departemen ?? '-' }} -
-                                {{ $item->nama_divisi }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-
-            <div class="col-md-4 col-xl-2">
-                <div class="mb-3">
-                    <label for="uuid_posisi" class="form-label">Posisi</label>
-                    <select id="uuid_posisi" name="uuid_posisi" class="form-select">
-                        <option value="all">Semua</option>
-                        @foreach ($posisi as $item)
-                            <option value="{{ $item->uuid }}" @selected(request('uuid_posisi') === $item->uuid)>
-                                {{ $item->divisi->nama_divisi }} · {{ $item->nama_posisi }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-
-            <div class="col-md-4 col-xl-1">
-                <div class="mb-3">
-                    <label class="form-label">Status</label>
-                    <select id="status" name="status" class="form-select">
-                        <option value="all">Semua</option>
-                        <option value="1" @selected(request('status') === '1')>Aktif</option>
-                        <option value="0" @selected(request('status') === '0')>Nonaktif</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="col-md-4 col-xl-1">
-                <div class="mb-3">
-                    <label class="form-label">Tampilkan</label>
-                    <select id="per_page" name="per_page" class="form-select">
-                        <option value="10" {{ request('per_page', 10) == 10 ? 'selected' : '' }}>10</option>
-                        <option value="25" {{ request('per_page') == 25 ? 'selected' : '' }}>25</option>
-                        <option value="50" {{ request('per_page') == 50 ? 'selected' : '' }}>50</option>
-                        <option value="100" {{ request('per_page') == 100 ? 'selected' : '' }}>100</option>
-                    </select>
-                </div>
-            </div>
-        </div>
-    </form>
-
     @php
-        $permissions = auth()->user()->getAllPermissions()->pluck('name');
-        $hasExportQrCodePermission = $isEmployeeAdmin || $permissions->contains(fn($name) => str_contains($name, 'export qr code'));
-        $hasDeletePermission = $isEmployeeAdmin;
+        $hasExportQrCodePermission = auth()->user()->can('karyawan.detail');
+        $hasDeletePermission = $isEmployeeAdmin && auth()->user()->can('karyawan.delete');
         $hasSelectionPermission = $hasExportQrCodePermission || $hasDeletePermission;
     @endphp
 
@@ -131,31 +37,112 @@
             @csrf
             <input type="hidden" name="selected_nips" id="selected_nips">
         </form>
+        <form action="{{ route('karyawan.exportQrCodeZip') }}" method="POST" id="downloadAllQrForm">
+            @csrf
+            <input type="hidden" name="all" value="1">
+        </form>
     @endif
 
-    @if ($hasSelectionPermission)
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <div class="fw-bold">Terpilih: <span id="selected-count">0</span></div>
-            <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-outline-primary" id="select-all-visible">
-                    <i class="ti ti-checks me-1"></i>Pilih Semua yang Tampil
-                </button>
-                <button type="button" class="btn btn-outline-secondary" id="clear-selected">
-                    <i class="ti ti-x me-1"></i>Hapus Pilihan
-                </button>
-                @if ($hasExportQrCodePermission)
-                    <button type="submit" form="exportQrCodeForm" class="btn btn-primary" id="export-selected">
-                        <i class="ti ti-qrcode me-1"></i>Export QR
-                    </button>
-                @endif
-                @if ($hasDeletePermission)
-                    <button type="button" class="btn btn-danger" id="delete-selected" disabled>
-                        <i class="ti ti-trash me-1"></i>Hapus Terpilih
-                    </button>
-                @endif
+    <div class="card mb-3">
+        <form id="filterForm" method="GET" action="{{ route('karyawan.index') }}"
+            class="card-body d-flex flex-wrap align-items-center gap-2 py-2">
+            <div class="flex-grow-1">
+                <label for="search" class="visually-hidden">Cari karyawan</label>
+                <input type="search" id="search" name="search" class="form-control form-control-sm"
+                    value="{{ request()->string('search') }}" placeholder="Cari karyawan">
             </div>
-        </div>
-    @endif
+            <div>
+                <label for="departemen_uuid" class="visually-hidden">Departemen</label>
+                <select id="departemen_uuid" name="departemen_uuid" class="form-select form-select-sm">
+                    <option value="all">Semua departemen</option>
+                    @foreach ($departemen as $item)
+                        <option value="{{ $item->uuid }}" @selected(request('departemen_uuid') === $item->uuid)>{{ $item->departemen }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="divisi_uuid" class="visually-hidden">Divisi</label>
+                <select id="divisi_uuid" name="divisi_uuid" class="form-select form-select-sm">
+                    <option value="all">Semua divisi</option>
+                    @foreach ($divisi as $item)
+                        <option value="{{ $item->uuid }}" @selected(request('divisi_uuid') === $item->uuid)>
+                            {{ $item->departemen?->departemen ?? '-' }} / {{ $item->nama_divisi }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="uuid_posisi" class="visually-hidden">Posisi</label>
+                <select id="uuid_posisi" name="uuid_posisi" class="form-select form-select-sm">
+                    <option value="all">Semua posisi</option>
+                    @foreach ($posisi as $item)
+                        <option value="{{ $item->uuid }}" @selected(request('uuid_posisi') === $item->uuid)>
+                            {{ $item->nama_posisi }} ({{ $item->kode_posisi }})
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="status" class="visually-hidden">Status</label>
+                <select id="status" name="status" class="form-select form-select-sm">
+                    <option value="all">Semua status</option>
+                    <option value="1" @selected(request('status') === '1')>Aktif</option>
+                    <option value="0" @selected(request('status') === '0')>Nonaktif</option>
+                </select>
+            </div>
+            <div>
+                <label for="per_page" class="visually-hidden">Per halaman</label>
+                <select id="per_page" name="per_page" class="form-select form-select-sm">
+                    @foreach ([10, 25, 50, 100] as $size)
+                        <option value="{{ $size }}" @selected($karyawans->perPage() === $size)>{{ $size }} / halaman</option>
+                    @endforeach
+                </select>
+            </div>
+
+            @if ($hasSelectionPermission)
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <label class="form-check mb-0">
+                        <input type="checkbox" class="form-check-input" id="select-all-visible">
+                        <span class="form-check-label">Pilih yang tampil</span>
+                    </label>
+                    <button type="button" class="btn btn-sm" id="clear-selected" title="Hapus pilihan"
+                        aria-label="Hapus pilihan" aria-live="polite" disabled>
+                        <span id="selected-count">0</span> terpilih <span aria-hidden="true">&times;</span>
+                    </button>
+                    @if ($hasExportQrCodePermission)
+                        <div class="dropdown">
+                            <button type="button" class="btn btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                                Export QR
+                            </button>
+                            <div class="dropdown-menu">
+                                <button type="submit" form="exportQrCodeForm" class="dropdown-item" id="export-selected" disabled>
+                                    Cetak QR Terpilih
+                                </button>
+                                <button type="submit" form="exportQrCodeForm" formaction="{{ route('karyawan.exportQrCodeZip') }}"
+                                    formtarget="_self" class="dropdown-item" id="download-selected" disabled>
+                                    Unduh ZIP Terpilih
+                                </button>
+                                <button type="submit" form="downloadAllQrForm" class="dropdown-item">Unduh ZIP Semua Karyawan</button>
+                            </div>
+                        </div>
+                    @endif
+                    @if ($hasDeletePermission)
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="delete-selected" disabled>Hapus Terpilih</button>
+                    @endif
+                </div>
+            @endif
+            @if ($isEmployeeAdmin)
+                <div class="d-flex gap-2 ms-sm-auto">
+                    @can('karyawan.import')
+                        <button type="button" class="btn btn-sm" data-bs-toggle="modal" data-bs-target="#modal-import">Import Excel</button>
+                    @endcan
+                    @can('karyawan.create')
+                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modal-tambah">Tambah Karyawan</button>
+                    @endcan
+                </div>
+            @endif
+        </form>
+    </div>
 
     <div id="karyawan-container">
         <div class="row row-cards">
@@ -188,12 +175,12 @@
                         </div>
 
                         <div class="d-flex">
-                            @haspermission('karyawan.id card')
-                                <a href="{{ route('karyawan.idCard', ['nama_lengkap' => $karyawan->slug_nama ?: $karyawan->uuid, 'employee' => $karyawan->uuid]) }}" target="_blank"
+                            @if ($karyawan->status && auth()->user()->can('karyawan.id card'))
+                                <a href="{{ $karyawan->idCardUrl() }}" target="_blank" rel="noopener"
                                     class="card-btn d-flex align-items-center text-decoration-none">
                                     <i class="ti ti-id me-1"></i>ID Card
                                 </a>
-                            @endhaspermission
+                            @endif
 
                             <div class="dropdown d-flex">
                                 <a href="#"
@@ -203,12 +190,21 @@
                                     <div class="fw-medium ms-1">Lainnya</div>
                                 </a>
                                 <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
-                                    @haspermission('karyawan.detail')
+                                    @can('karyawan.detail')
                                         <button type="button" class="dropdown-item detail-button"
                                             data-nip="{{ $karyawan->nip }}">
                                             <i class="ti ti-info-circle me-2"></i>Detail
                                         </button>
-                                    @endhaspermission
+                                        <a class="dropdown-item" href="{{ route('karyawan.idCardDetail', $karyawan->uuid) }}">
+                                            <i class="ti ti-id me-2"></i>Detail ID Card
+                                        </a>
+                                    @endcan
+                                    @if (auth()->user()->can('karyawan.detail') ||
+                                        (auth()->user()->can('karyawan.id card') && auth()->user()->uuid === $karyawan->user_uuid))
+                                        <a class="dropdown-item" href="{{ route('karyawan.downloadQr', $karyawan->uuid) }}">
+                                            <i class="ti ti-qrcode me-2"></i>Download QR
+                                        </a>
+                                    @endif
                                     @if ($isEmployeeAdmin)
                                         <button type="button" class="dropdown-item edit-button"
                                             data-uuid="{{ $karyawan->uuid }}">
@@ -265,7 +261,15 @@
             function syncSelectedInput() {
                 $('#selected_nips').val(JSON.stringify(selectedNips));
                 $('#selected-count').text(selectedUuids.length);
-                $('#delete-selected').prop('disabled', selectedUuids.length === 0);
+                $('#delete-selected, #clear-selected').prop('disabled', selectedUuids.length === 0);
+                $('#export-selected, #download-selected').prop('disabled', selectedNips.length === 0);
+                const visible = $('.karyawan-checkbox');
+                const checked = visible.filter(':checked').length;
+                $('#select-all-visible').prop({
+                    disabled: visible.length === 0,
+                    checked: visible.length > 0 && checked === visible.length,
+                    indeterminate: checked > 0 && checked < visible.length
+                });
             }
 
             function refreshCheckedState() {
@@ -313,15 +317,9 @@
                 syncSelectedInput();
             });
 
-            $('#select-all-visible').on('click', function() {
-                $('.karyawan-checkbox').each(function() {
-                    const nip = String($(this).val());
-                    const uuid = String($(this).data('uuid'));
-                    if (!selectedNips.includes(nip)) selectedNips.push(nip);
-                    if (!selectedUuids.includes(uuid)) selectedUuids.push(uuid);
-                    $(this).prop('checked', true);
-                });
-                syncSelectedInput();
+            $('#select-all-visible').on('change', function() {
+                const checked = this.checked;
+                $('.karyawan-checkbox').prop('checked', checked).trigger('change');
             });
 
             $('#clear-selected').on('click', function() {
@@ -397,7 +395,10 @@
                 clearTimeout(typingTimer);
                 loadData();
             });
-            $('#filterForm select').on('change', loadData);
+            $('#filterForm select').on('change', function() {
+                clearTimeout(typingTimer);
+                loadData();
+            });
             refreshCheckedState();
         });
     </script>
@@ -426,27 +427,21 @@
                 if (select.selectedIndex === -1) select.selectedIndex = 0;
             }
 
-            function populatePositions(value = '') {
-                const activeParent = employeeDepartments.some(item => item.uuid === department.value && item.is_active)
-                    && employeeDivisions.some(item => item.uuid === division.value && item.is_active);
-                populate(position, employeePositions.filter(item => item.divisi_uuid === division.value
-                    && ((activeParent && item.is_active) || (preserveExisting && item.uuid === current.uuid_posisi))),
-                    'nama_posisi', value, 'Pilih Posisi');
-            }
-
-            function populateDivisions(value = '', positionValue = '') {
+            function populateDivisions(value = '') {
                 const activeDepartment = employeeDepartments.some(item => item.uuid === department.value && item.is_active);
                 populate(division, employeeDivisions.filter(item => item.uuid_departemen === department.value
                     && ((activeDepartment && item.is_active) || (preserveExisting && item.uuid === current.divisi_uuid))),
                     'nama_divisi', value, 'Pilih Divisi');
-                populatePositions(positionValue);
             }
 
             populate(department, employeeDepartments.filter(item => item.is_active || (preserveExisting && item.uuid === current.departemen_uuid)),
                 'departemen', current.departemen_uuid, 'Pilih Departemen');
-            populateDivisions(current.divisi_uuid, current.uuid_posisi);
+            populateDivisions(current.divisi_uuid);
+            populate(position, employeePositions
+                .filter(item => item.is_active || (preserveExisting && item.uuid === current.uuid_posisi))
+                .map(item => ({...item, label: `${item.nama_posisi} (${item.kode_posisi})`})),
+                'label', current.uuid_posisi, 'Pilih Posisi');
             department.onchange = () => populateDivisions();
-            division.onchange = () => populatePositions();
         }
 
         $.ajaxSetup({
@@ -532,7 +527,6 @@
                         $('#edit_tgl_lahir').val(res.tgl_lahir ?? '');
                         $('#edit_alamat').val(res.alamat ?? '');
                         $('#edit_status').val(res.status ? '1' : '0');
-                        $('#edit_user_uuid').val(res.user_uuid ?? '');
                         setupEmployeeHierarchy(document.getElementById('editForm'), res, true);
                         $('#modal-edit').modal('show');
                     },
@@ -900,230 +894,38 @@
         </div>
     </div>
 
-    <div class="modal modal-blur fade" id="modal-tambah" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl" role="document">
-            <div class="modal-content">
-                <form id="newEmployeeForm" action="{{ route('karyawan.store') }}" method="POST" enctype="multipart/form-data">
+    @foreach ([false, true] as $editing)
+        @php($modalId = $editing ? 'modal-edit' : 'modal-tambah')
+
+        <div class="modal modal-blur fade" id="{{ $modalId }}" tabindex="-1"
+            aria-labelledby="{{ $modalId }}-title" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+                <form id="{{ $editing ? 'editForm' : 'newEmployeeForm' }}" class="modal-content"
+                    @unless ($editing) action="{{ route('karyawan.store') }}" @endunless
+                    method="POST" enctype="multipart/form-data">
                     @csrf
+                    @if ($editing)
+                        @method('PUT')
+                        <input type="hidden" id="edit_uuid" name="uuid">
+                    @endif
+
                     <div class="modal-header">
-                        <h5 class="modal-title">Karyawan Baru</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        <h2 class="modal-title" id="{{ $modalId }}-title">{{ $editing ? 'Edit Karyawan' : 'Karyawan Baru' }}</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
                     </div>
 
                     <div class="modal-body">
-                        <div class="row">
-                            @include('karyawan.hierarchy-fields', ['editing' => false])
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">NIP</label>
-                                <input type="text" class="form-control" name="nip" value="{{ old('nip') }}"
-                                    placeholder="Masukkan NIP" required>
-                                @error('nip')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Email</label>
-                                <input type="email" class="form-control" name="email" value="{{ old('email') }}"
-                                    placeholder="Masukkan email" required>
-                                @error('email')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Nama Depan</label>
-                                <input type="text" class="form-control" name="nama_depan"
-                                    value="{{ old('nama_depan') }}" placeholder="Masukkan nama depan" required>
-                                @error('nama_depan')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Nama Belakang</label>
-                                <input type="text" class="form-control" name="nama_belakang"
-                                    value="{{ old('nama_belakang') }}" placeholder="Masukkan nama belakang">
-                                @error('nama_belakang')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Jenis Kelamin</label>
-                                <select class="form-select" name="jenis_kelamin">
-                                    <option value="">-- Pilih Jenis Kelamin --</option>
-                                    <option value="laki-laki" {{ old('jenis_kelamin') == 'laki-laki' ? 'selected' : '' }}>
-                                        Laki-laki</option>
-                                    <option value="perempuan" {{ old('jenis_kelamin') == 'perempuan' ? 'selected' : '' }}>
-                                        Perempuan</option>
-                                </select>
-                                @error('jenis_kelamin')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">No HP</label>
-                                <input type="text" class="form-control" name="no_hp" value="{{ old('no_hp') }}"
-                                    placeholder="Masukkan nomor HP">
-                                @error('no_hp')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tempat Lahir</label>
-                                <input type="text" class="form-control" name="tempat_lahir"
-                                    value="{{ old('tempat_lahir') }}" placeholder="Masukkan tempat lahir">
-                                @error('tempat_lahir')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tanggal Lahir</label>
-                                <input type="date" class="form-control" name="tgl_lahir"
-                                    value="{{ old('tgl_lahir') }}">
-                                @error('tgl_lahir')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Status</label>
-                                <select class="form-select" name="status">
-                                    <option value="1" {{ old('status', 1) == 1 ? 'selected' : '' }}>Aktif</option>
-                                    <option value="0" {{ old('status') == 0 ? 'selected' : '' }}>Nonaktif</option>
-                                </select>
-                                @error('status')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-
-                            <div class="col-md-12 mb-3">
-                                <label class="form-label">Alamat</label>
-                                <textarea class="form-control" name="alamat" rows="3" placeholder="Masukkan alamat">{{ old('alamat') }}</textarea>
-                                @error('alamat')
-                                    <small class="text-danger">{{ $message }}</small>
-                                @enderror
-                            </div>
-                        </div>
+                        @include('karyawan.form-fields')
                     </div>
 
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-danger" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-primary ms-auto">Simpan</button>
+                        <button type="button" class="btn" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary">Simpan</button>
                     </div>
                 </form>
             </div>
         </div>
-    </div>
-
-    <div class="modal modal-blur fade" id="modal-edit" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl" role="document">
-            <form id="editForm" enctype="multipart/form-data">
-                @csrf
-                <input type="hidden" name="_method" value="PUT">
-                <input type="hidden" id="edit_uuid" name="uuid">
-
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title">Edit Karyawan</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-
-                    <div class="modal-body">
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Foto / Avatar</label>
-                                <input type="file" id="edit_avatar" class="form-control" name="avatar"
-                                    accept="image/*">
-                                <small class="text-danger" id="edit_avatar_error"></small>
-                            </div>
-
-                            @include('karyawan.hierarchy-fields', ['editing' => true])
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">NIP</label>
-                                <input type="text" id="edit_nip" name="nip" class="form-control">
-                                <small class="text-danger" id="edit_nip_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Email</label>
-                                <input type="email" id="edit_email" name="email" class="form-control" required>
-                                <small class="text-danger" id="edit_email_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Nama Depan</label>
-                                <input type="text" id="edit_nama_depan" name="nama_depan" class="form-control"
-                                    required>
-                                <small class="text-danger" id="edit_nama_depan_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Nama Belakang</label>
-                                <input type="text" id="edit_nama_belakang" name="nama_belakang" class="form-control">
-                                <small class="text-danger" id="edit_nama_belakang_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Jenis Kelamin</label>
-                                <select id="edit_jenis_kelamin" name="jenis_kelamin" class="form-select">
-                                    <option value="">-- Pilih Jenis Kelamin --</option>
-                                    <option value="laki-laki">Laki-laki</option>
-                                    <option value="perempuan">Perempuan</option>
-                                </select>
-                                <small class="text-danger" id="edit_jenis_kelamin_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">No HP</label>
-                                <input type="tel" id="edit_no_hp" name="no_hp" class="form-control" maxlength="20">
-                                <small class="text-danger" id="edit_no_hp_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tempat Lahir</label>
-                                <input type="text" id="edit_tempat_lahir" name="tempat_lahir" class="form-control">
-                                <small class="text-danger" id="edit_tempat_lahir_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Tanggal Lahir</label>
-                                <input type="date" id="edit_tgl_lahir" name="tgl_lahir" class="form-control">
-                                <small class="text-danger" id="edit_tgl_lahir_error"></small>
-                            </div>
-
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Status</label>
-                                <select id="edit_status" name="status" class="form-select">
-                                    <option value="1">Aktif</option>
-                                    <option value="0">Nonaktif</option>
-                                </select>
-                                <small class="text-danger" id="edit_status_error"></small>
-                            </div>
-
-                            <div class="col-md-12 mb-3">
-                                <label class="form-label">Alamat</label>
-                                <textarea id="edit_alamat" name="alamat" class="form-control" rows="3"></textarea>
-                                <small class="text-danger" id="edit_alamat_error"></small>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-danger" data-bs-dismiss="modal">Batal</button>
-                        <button type="submit" class="btn btn-primary ms-auto">Simpan</button>
-                    </div>
-                </div>
-            </form>
-        </div>
-    </div>
-
+    @endforeach
     @endif
 
     <div class="modal modal-blur fade" id="modal-detail" tabindex="-1" aria-hidden="true">

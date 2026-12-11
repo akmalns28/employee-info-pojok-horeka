@@ -48,6 +48,7 @@
             let datatable = $('#datatable').DataTable({
                 processing: true,
                 serverSide: true,
+                @include('layouts.partials.datatable-layout')
                 ajax: {
                     url: "{{ route('user.getAllUser') }}",
                     type: "POST",
@@ -82,12 +83,6 @@
                     }
                 ]
             });
-
-            $('#refreshData').click(async () => {
-                $('#refreshData').attr('disabled', true)
-                await refreshData(datatable)
-                $('#refreshData').attr('disabled', false)
-            })
 
             async function refreshData(table) {
                 await new Promise((resolve) => {

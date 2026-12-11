@@ -35,8 +35,8 @@
                 </li>
                 @hasanyrole(['super admin', 'admin'])
                     <li
-                        class="nav-item dropdown {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'active' : '' }}">
-                        <a class="nav-link dropdown-toggle {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}"
+                        class="nav-item dropdown {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*', 'posisi.*') ? 'active' : '' }}">
+                        <a class="nav-link dropdown-toggle {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*', 'posisi.*') ? 'show' : '' }}"
                             href="#navbar-layout" data-bs-toggle="dropdown" data-bs-auto-close="false" role="button"
                             aria-expanded="false">
                             <span class="nav-link-icon d-md-none d-lg-inline-block">
@@ -52,7 +52,7 @@
                             <span class="nav-link-title">Data Master</span>
                         </a>
                         <div
-                            class="dropdown-menu {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'divisi.*', 'user.*', 'posisi.*') ? 'show' : '' }}">
+                            class="dropdown-menu {{ Route::is('permissions.*', 'role.*', 'hak-akses.*', 'departemen.*', 'user.*', 'posisi.*') ? 'show' : '' }}">
                             <div class="dropdown-menu-columns">
                                 <div class="dropdown-menu-column">
                                     @php($user = auth()->user())
@@ -74,13 +74,10 @@
                                         </a>
                                     @endif
 
-                                    <a class="dropdown-item {{ Route::is('divisi.*') ? 'active' : '' }}"
-                                        href="{{ route('divisi.index') }}">Divisi</a>
-
                                     @if ($user->can('departemen.view'))
                                         <a class="dropdown-item {{ Route::is('departemen*') ? 'active' : '' }}"
                                             href="{{ route('departemen.index') }}">
-                                            Departemen
+                                            Departemen &amp; Divisi
                                         </a>
                                     @endif
 

@@ -6,6 +6,7 @@ use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Str;
 
 class Karyawan extends Model
@@ -14,13 +15,31 @@ class Karyawan extends Model
 
     protected $fillable = ['uuid', 'user_uuid', 'uuid_posisi', 'divisi_uuid', 'avatar', 'nip', 'qr_code', 'nama_depan', 'nama_belakang', 'email', 'no_hp', 'jenis_kelamin', 'tempat_lahir', 'tgl_lahir', 'alamat', 'status'];
 
-    protected static function booted(): void
+    public function save(array $options = [])
     {
-        static::saving(function (Karyawan $employee) {
-            if ($employee->isDirty('uuid_posisi')) {
-                $employee->divisi_uuid = $employee->posisi()->value('divisi_uuid');
+        if ($this->exists) {
+            return parent::save($options);
+        }
+
+        $this->uuid ??= (string) Str::uuid();
+        $base = rtrim(substr(Str::slug($this->nama_lengkap), 0, 200), '-');
+        $fallback = ($base ?: 'karyawan').'--'.$this->uuid;
+        $this->slug_nama = $base !== '' && ! $this->newQuery()->where('slug_nama', $base)->exists()
+            ? $base
+            : $fallback;
+
+        try {
+            return $this->getConnection()->transaction(fn () => parent::save($options));
+        } catch (UniqueConstraintViolationException $exception) {
+            // A concurrent insert may claim the same base slug before this insert.
+            if ($this->slug_nama !== $base || ! str_contains($exception->getPrevious()->getMessage(), 'slug_nama')) {
+                throw $exception;
             }
-        });
+
+            $this->slug_nama = $fallback;
+
+            return parent::save($options);
+        }
     }
 
     protected function namaLengkap(): Attribute
@@ -28,9 +47,9 @@ class Karyawan extends Model
         return Attribute::make(get: fn() => trim(($this->nama_depan ?? '') . ' ' . ($this->nama_belakang ?? '')));
     }
 
-    protected function slugNama(): Attribute
+    public function idCardUrl(): string
     {
-        return Attribute::make(get: fn() => Str::slug($this->nama_lengkap));
+        return rtrim(config('app.url'), '/').route('karyawan.idCard', ['slug' => $this->slug_nama], absolute: false);
     }
 
     protected function casts(): array

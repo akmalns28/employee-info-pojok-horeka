@@ -127,8 +127,7 @@ gateway IPv4 jaringan yang dipakai aplikasi, lalu jalankan kembali
 Configure the `KEYCLOAK_*` settings from `.env.example` in the deployment environment.
 Use a confidential OpenID Connect client with Standard Flow, RS256 ID tokens,
 and PKCE S256. Register `KEYCLOAK_REDIRECT_URI` as the exact callback URL
-(`/auth/keycloak/callback`) and the application's `APP_URL` plus `/login` as the
-post-logout redirect. Use HTTPS with `SESSION_SECURE_COOKIE=true` and
+(`/auth/keycloak/callback`). Use HTTPS with `SESSION_SECURE_COOKIE=true` and
 `APP_DEBUG=false` in production. The ID token must identify this client as
 its sole audience and include the verified email claim. Apply the users
 migration before deploying SSO and seed roles and permissions on a fresh database.
@@ -144,9 +143,26 @@ php artisan keycloak:link <local-user-uuid> <keycloak-subject>
 The first sign-in to a prelinked account must also match its verified email.
 New non-admin accounts can request access by signing in once. An application
 administrator then assigns a role or permission in the User screen. The same
-screen can deactivate an account. To give an authorized employee access to
-their own ID card, add `--employee=<local-employee-uuid>` to the link command.
-This requires matching emails and preserves existing employee links.
+screen can deactivate an account. To send an authorized employee directly to
+their public ID card after sign-in, add `--employee=<local-employee-uuid>` to
+the link command. This requires matching emails and preserves existing employee
+links.
+
+In the Keycloak Admin Console, select realm **company-dev** and open
+**Clients → the client configured by `KEYCLOAK_CLIENT_ID` → Settings → Access
+settings**. Save the client after adding this exact value under
+**Valid Post Logout Redirect URIs**.
+
+```text
+https://employee-info.pojokhoreka.com/login
+```
+
+Set `KEYCLOAK_POST_LOGOUT_REDIRECT_URI=https://employee-info.pojokhoreka.com/login`
+on the production app. If this variable is blank, Laravel uses the host, port,
+and base path of `KEYCLOAK_REDIRECT_URI` with the `/login` route. A separate
+local client or deployment using callback
+`http://localhost:8000/auth/keycloak/callback` needs the exact local entry
+`http://localhost:8000/login`.
 
 New sign-ins keep an encrypted ID token in the Laravel session for SSO logout.
 Keycloak uses it to return users directly to the application login page when
@@ -158,21 +174,28 @@ their first logout.
 
 ## Organization and employees
 
-The organization migration retains existing UUIDs, employee numbers (`nip`),
-and profile fields. Pause organization and employee writes while applying it
-so the previous application version cannot add records during backfill.
-A legacy position used across divisions keeps its original
-UUID in one division and gets a copy in each other division that used it.
-Unassigned records stay visible under inactive **Belum Ditentukan** entries
-until an administrator assigns them. Missing employee numbers receive a
-`LEGACY-` identifier. Duplicate user links keep the email-matching employee
-where possible. The other rows retain the previous UUID in `legacy_user_uuid`.
-The migration runs forward only because reversing scoped positions can lose
-organization assignments.
+Pause organization and employee writes while applying the migrations. Each
+employee keeps their existing position and division UUIDs. Positions can be
+assigned across divisions, and later rows with duplicate position codes receive
+a suffix based on their record ID. The independence migration runs forward only.
 
-Employee spreadsheet imports accept names or codes in the `posisi` and `divisi`
-columns. Add a `departemen` column when those values match more than one
-hierarchy. Format spreadsheet NIP cells as text to preserve leading zeros.
+The earlier hierarchy migration assigned inactive **Belum Ditentukan** records
+where divisions or positions were missing and supplied `LEGACY-` identifiers
+where employee numbers were missing. For duplicate user links, it kept the
+email-matching employee where possible and recorded the previous links in
+`legacy_user_uuid`.
+
+Employee spreadsheet imports resolve `posisi` independently by code or unique
+name. Use `departemen` to distinguish divisions that share a name or code.
+New employees need both a position and a division. Format NIP cells as text to
+preserve leading zeros.
+
+Public ID cards and their QR codes use `APP_URL` with the `/id-card/{slug}`
+route. Set `APP_URL` to the address visitors use, including the port for local
+development (`http://localhost:8000`).
+Slugs are assigned from employee names, with a suffix for duplicates, and stay
+stable when names change. Employee details and both QR exports generate current
+codes. Existing UUID-qualified links redirect to the matching public card.
 
 ## About Laravel
 

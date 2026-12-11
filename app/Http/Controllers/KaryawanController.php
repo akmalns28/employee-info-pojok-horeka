@@ -8,9 +8,13 @@ use App\Models\Departemen;
 use App\Models\Divisi;
 use App\Models\Karyawan;
 use App\Models\Posisi;
-use App\Models\User;
+use Endroid\QrCode\Bacon\MatrixFactory;
+use Endroid\QrCode\Color\Color;
+use Endroid\QrCode\ErrorCorrectionLevel;
 use Endroid\QrCode\QrCode;
+use Endroid\QrCode\RoundBlockSizeMode;
 use Endroid\QrCode\Writer\PngWriter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +23,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use ZipArchive;
 
 class KaryawanController extends Controller
@@ -32,9 +37,8 @@ class KaryawanController extends Controller
 
         $divisi = Divisi::with('departemen')->orderBy('nama_divisi')->get();
         $departemen = Departemen::orderBy('departemen')->get();
-        $posisi = Posisi::with('divisi')->orderBy('nama_posisi')->get();
+        $posisi = Posisi::orderBy('nama_posisi')->orderBy('kode_posisi')->get();
         $isEmployeeAdmin = $request->user()->hasAnyRole(['admin', 'super admin']);
-        $users = $isEmployeeAdmin ? User::orderBy('email')->get(['uuid', 'email']) : collect();
         $query = Karyawan::with(['divisi.departemen', 'posisi']);
         if ($request->filled('search')) {
             $search = $request->search;
@@ -64,7 +68,7 @@ class KaryawanController extends Controller
         }
         $karyawans = $query->latest()->orderByDesc('id')->paginate($perPage)->withQueryString();
 
-        return view('karyawan.index', compact('karyawans', 'divisi', 'posisi', 'departemen', 'isEmployeeAdmin', 'users'));
+        return view('karyawan.index', compact('karyawans', 'divisi', 'posisi', 'departemen', 'isEmployeeAdmin'));
     }
 
     /**
@@ -107,7 +111,7 @@ class KaryawanController extends Controller
             'divisi' => $karyawan->divisi?->nama_divisi ?? '-',
             'posisi' => $karyawan->posisi?->nama_posisi ?? '-',
             'avatar' => $karyawan->avatar ? asset('storage/' . $karyawan->avatar) : 'https://ui-avatars.com/api/?name=' . urlencode($karyawan->nama_depan . ' ' . $karyawan->nama_belakang) . '&background=1e3a8a&color=ffffff&size=256&bold=true',
-            'qr_code' => $karyawan->qr_code ? asset('storage/' . $karyawan->qr_code) : asset('assets/static/avatars/default.jpg'),
+            'qr_code' => route('karyawan.qrCode', $karyawan->uuid),
         ]);
     }
 
@@ -117,7 +121,7 @@ class KaryawanController extends Controller
     public function edit(string $uuid)
     {
         $this->checkPermission('karyawan.edit');
-        $karyawan = Karyawan::with('posisi.divisi')->where('uuid', $uuid)->firstOrFail();
+        $karyawan = Karyawan::with('divisi')->where('uuid', $uuid)->firstOrFail();
         return response()->json([
             'uuid' => $karyawan->uuid,
             'nama_depan' => $karyawan->nama_depan,
@@ -130,10 +134,9 @@ class KaryawanController extends Controller
             'tgl_lahir' => $karyawan->tgl_lahir,
             'alamat' => $karyawan->alamat,
             'status' => $karyawan->status,
-            'departemen_uuid' => $karyawan->posisi->divisi->uuid_departemen,
+            'departemen_uuid' => $karyawan->divisi->uuid_departemen,
             'divisi_uuid' => $karyawan->divisi_uuid,
             'uuid_posisi' => $karyawan->uuid_posisi,
-            'user_uuid' => $karyawan->user_uuid,
         ]);
     }
 
@@ -156,7 +159,6 @@ class KaryawanController extends Controller
             'departemen_uuid' => ['required', 'uuid', 'exists:departemens,uuid'],
             'divisi_uuid' => ['required', 'uuid', 'exists:divisis,uuid'],
             'uuid_posisi' => ['required', 'uuid', 'exists:posisis,uuid'],
-            'user_uuid' => ['sometimes', 'nullable', 'uuid', 'exists:users,uuid', Rule::unique('karyawans', 'user_uuid')->ignore($id)],
             'nip' => ['required', 'string', 'max:50', Rule::unique('karyawans', 'nip')->ignore($id)],
             'nama_depan' => ['required', 'string', 'max:100'],
             'nama_belakang' => ['nullable', 'string', 'max:100'],
@@ -170,25 +172,20 @@ class KaryawanController extends Controller
             'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        $position = Posisi::with('divisi.departemen')->where('uuid', $data['uuid_posisi'])->first();
-        if (! $position || $position->divisi_uuid !== $data['divisi_uuid']
-            || $position->divisi->uuid_departemen !== $data['departemen_uuid']
+        $division = Divisi::with('departemen')->where('uuid', $data['divisi_uuid'])->first();
+        if (! $division || $division->uuid_departemen !== $data['departemen_uuid']) {
+            throw ValidationException::withMessages(['divisi_uuid' => 'Divisi harus berada di departemen yang dipilih.']);
+        }
+        if ($employee?->divisi_uuid !== $division->uuid && (! $division->is_active || ! $division->departemen->is_active)) {
+            throw ValidationException::withMessages(['divisi_uuid' => 'Pilih divisi dan departemen yang aktif.']);
+        }
+        if ($employee?->uuid_posisi !== $data['uuid_posisi']
+            && ! Posisi::where('uuid', $data['uuid_posisi'])->where('is_active', true)->exists()
         ) {
-            throw ValidationException::withMessages(['uuid_posisi' => 'Posisi harus berada di departemen dan divisi yang dipilih.']);
-        }
-        if ($employee?->uuid_posisi !== $position->uuid && ! $position->hasActiveHierarchy()) {
-            throw ValidationException::withMessages(['uuid_posisi' => 'Pilih posisi, divisi, dan departemen yang aktif.']);
+            throw ValidationException::withMessages(['uuid_posisi' => 'Pilih posisi yang aktif.']);
         }
 
-        $userUuid = $data['user_uuid'] ?? null;
-        if ($userUuid !== null && $userUuid !== $employee?->user_uuid) {
-            $user = User::where('uuid', $userUuid)->first();
-            if (! $user || strcasecmp($user->email, $data['email']) !== 0) {
-                throw ValidationException::withMessages(['user_uuid' => 'Email akun dan karyawan harus sama.']);
-            }
-        }
-
-        unset($data['departemen_uuid'], $data['divisi_uuid'], $data['avatar']);
+        unset($data['departemen_uuid'], $data['avatar']);
 
         return $data;
     }
@@ -196,49 +193,29 @@ class KaryawanController extends Controller
     private function saveEmployee(Request $request, Karyawan $employee, array $data): void
     {
         $oldAvatar = $employee->avatar;
-        $oldQr = $employee->qr_code;
-        $oldSlug = $employee->slug_nama;
         $newAvatar = null;
-        $newQr = null;
         $disk = Storage::disk('public');
 
         try {
-            DB::transaction(function () use ($request, $employee, $data, $oldSlug, $disk, &$newAvatar, &$newQr) {
-                if ($request->hasFile('avatar')) {
-                    $newAvatar = $request->file('avatar')->store('karyawan/avatar', 'public');
-                    if (! $newAvatar) {
-                        throw new \RuntimeException('Gagal menyimpan foto karyawan.');
-                    }
-                    $data['avatar'] = $newAvatar;
+            if ($request->hasFile('avatar')) {
+                $newAvatar = $request->file('avatar')->store('karyawan/avatar', 'public');
+                if (! $newAvatar) {
+                    throw new \RuntimeException('Gagal menyimpan foto karyawan.');
                 }
-                $employee->fill($data)->save();
-
-                if (! $employee->qr_code || $oldSlug !== $employee->slug_nama) {
-                    $url = route('karyawan.idCard', [
-                        'nama_lengkap' => $employee->slug_nama ?: $employee->uuid,
-                        'employee' => $employee->uuid,
-                    ]);
-                    $qr = (new PngWriter)->write(new QrCode(data: $url, size: 300, margin: 10));
-                    $newQr = 'qrcode/karyawan/'.$employee->uuid.'/'.Str::uuid().'.png';
-                    if (! $disk->put($newQr, $qr->getString())) {
-                        throw new \RuntimeException('Gagal menyimpan kode QR karyawan.');
-                    }
-                    $employee->update(['qr_code' => $newQr]);
-                }
-            });
+                $data['avatar'] = $newAvatar;
+            }
+            $employee->fill($data)->save();
         } catch (\Throwable $exception) {
-            $disk->delete(array_filter([$newAvatar, $newQr]));
+            if ($newAvatar) {
+                $disk->delete($newAvatar);
+            }
             throw $exception;
         }
 
         if ($newAvatar && $oldAvatar && ! Karyawan::where('avatar', $oldAvatar)->exists()) {
             $disk->delete($oldAvatar);
         }
-        if ($newQr && $oldQr && ! Karyawan::where('qr_code', $oldQr)->exists()) {
-            $disk->delete($oldQr);
-        }
     }
-
 
     /**
      * Remove the specified resource from storage.
@@ -279,51 +256,157 @@ class KaryawanController extends Controller
     }
 
 
-    public function idCard(Request $request, string $nama_lengkap)
+    public function idCard(Request $request, string $slug)
     {
-        $this->checkPermission('karyawan.id card');
-        $user = auth()->user();
-        $query = $user->can('karyawan.detail') ? Karyawan::query() : $user->karyawan();
+        $query = Karyawan::query()->where('status', true);
+        $legacyUuid = $request->query('employee');
+        if ($legacyUuid !== null) {
+            abort_unless(is_string($legacyUuid) && Str::isUuid($legacyUuid), 404);
+            $employee = $query->where('uuid', $legacyUuid)->firstOrFail(['uuid', 'slug_nama', 'nama_depan', 'nama_belakang']);
+            $originalSlug = Str::before($employee->slug_nama, '--');
+            $legacySlug = Str::slug($employee->nama_lengkap);
+            abort_unless(in_array($slug, [$employee->slug_nama, $originalSlug, $legacySlug, $employee->uuid], true), 404);
 
-        $query->with(['divisi.departemen', 'posisi']);
-        $employeeUuid = $request->query('employee');
-        $karyawan = is_string($employeeUuid) && Str::isUuid($employeeUuid)
-            ? $query->where('uuid', $employeeUuid)->first()
-            : $query->get()->first(fn (Karyawan $employee) => $employee->slug_nama === $nama_lengkap);
-        if (!$karyawan) {
-            abort(404, 'Data karyawan tidak ditemukan.');
+            return redirect()->away($employee->idCardUrl());
         }
-        return view('karyawan.id-card', ['karyawan' => $karyawan, 'dataKaryawan' => $this->formatIdCardData($karyawan)]);
+
+        $employee = $query->with(['divisi.departemen', 'posisi'])->where('slug_nama', $slug)->firstOrFail([
+            'slug_nama', 'nama_depan', 'nama_belakang', 'uuid_posisi', 'divisi_uuid', 'avatar', 'status',
+        ]);
+
+        return response()
+            ->view('karyawan.id-card', [
+                'card' => $this->idCardData($employee),
+                'loginUrl' => route('karyawan.idCardLogin', $employee->slug_nama),
+            ])
+            ->header('Cache-Control', 'private, no-store')
+            ->header('X-Robots-Tag', 'noindex, nofollow');
     }
 
-    private function formatIdCardData($karyawan)
+    public function idCardLogin(Request $request, string $slug)
     {
-        $user = auth()->user();
+        $employee = Karyawan::query()->where('slug_nama', $slug)->where('status', true)->firstOrFail(['uuid']);
+        if ($request->user()) {
+            return redirect()->route('karyawan.idCardDetail', $employee->uuid);
+        }
 
-        $bolehLihatAlamat = auth()->check() && ($user?->departemen?->kode_departemen === 'HR' || $user?->hasRole('super admin') || $user?->hasRole('admin'));
+        $request->session()->put('url.intended', route('karyawan.idCardDetail', $employee->uuid, absolute: false));
 
-        $namaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
+        return redirect()->route('keycloak.redirect');
+    }
 
+    public function idCardDetail(Request $request, string $uuid)
+    {
+        $employee = $this->idCardEmployees($request)->with(['divisi.departemen', 'posisi'])
+            ->where('uuid', $uuid)->firstOrFail();
+
+        return response()
+            ->view('karyawan.id-card-detail', [
+                'card' => [
+                    ...$this->idCardData($employee),
+                    'nip' => $employee->nip,
+                    'email' => $employee->email,
+                    'phone' => $employee->no_hp,
+                    'gender' => Str::title(str_replace('-', ' ', $employee->jenis_kelamin ?? '')),
+                    'birthplace' => $employee->tempat_lahir,
+                    'birthdate' => $employee->tgl_lahir ? Carbon::parse($employee->tgl_lahir)->locale('id')->translatedFormat('d F Y') : null,
+                    'address' => $employee->alamat,
+                    'qr' => 'data:image/png;base64,'.base64_encode($this->qrPng($employee)),
+                ],
+                'publicUrl' => $employee->idCardUrl(),
+                'qrDownloadUrl' => route('karyawan.downloadQr', $employee->uuid),
+                'pdfFilename' => $employee->nip.'-'.$employee->slug_nama.'.pdf',
+            ])
+            ->header('Cache-Control', 'private, no-store')
+            ->header('X-Robots-Tag', 'noindex, nofollow');
+    }
+
+    private function idCardEmployees(Request $request): Builder
+    {
+        $user = $request->user();
+        $query = Karyawan::query();
+        if ($user->cannot('karyawan.detail')) {
+            $this->checkPermission('karyawan.id card');
+            $query->where('user_uuid', $user->uuid);
+        }
+
+        return $query;
+    }
+
+    private function idCardData(Karyawan $employee): array
+    {
         return [
-            'nip' => $karyawan->nip ?? '-',
-            'nama_depan' => $karyawan->nama_depan ?? '',
-            'nama_belakang' => $karyawan->nama_belakang ?? '',
-            'namaLengkap' => $namaLengkap,
-            'slug_nama' => Str::slug($namaLengkap),
-            'posisi' => $karyawan->posisi?->nama_posisi ?? '-',
-            'foto' => $karyawan->avatar ? asset('storage/' . $karyawan->avatar) : 'https://ui-avatars.com/api/?name=' . urlencode($namaLengkap) . '&background=1e3a8a&color=ffffff&size=256&bold=true',
-            'email' => $karyawan->email ?? '-',
-            'departemen' => $karyawan->divisi?->departemen?->departemen ?? '-',
-            'divisi' => $karyawan->divisi?->nama_divisi ?? '-',
-            'jenis_kelamin' => $karyawan->jenis_kelamin ? Str::title(str_replace('-', ' ', $karyawan->jenis_kelamin)) : '-',
-            'tempat_lahir' => $karyawan->tempat_lahir ?? '-',
-            'tgl_lahir' => $karyawan->tgl_lahir ? Carbon::parse($karyawan->tgl_lahir)->translatedFormat('d F Y') : '-',
-            'no_hp' => $karyawan->no_hp ?? '-',
-            'alamat' => $bolehLihatAlamat ? $karyawan->alamat ?? '-' : '-',
-            'boleh_lihat_alamat' => $bolehLihatAlamat,
-            'status' => $karyawan->status == 1 ? 'Aktif' : 'Nonaktif',
-            'status_class' => $karyawan->status == 1 ? 'status-active' : 'status-nonactive',
+            'name' => $employee->nama_lengkap,
+            'position' => $employee->posisi?->nama_posisi,
+            'department' => $employee->divisi?->departemen?->departemen,
+            'division' => $employee->divisi?->nama_divisi,
+            'photo' => $this->idCardPhoto($employee),
+            'active' => $employee->status,
         ];
+    }
+
+    private function idCardPhoto(Karyawan $employee): string
+    {
+        if ($employee->avatar) {
+            $photo = Storage::disk('public')->get($employee->avatar);
+            $image = $photo ? @getimagesizefromstring($photo) : false;
+            if ($image) {
+                return 'data:'.$image['mime'].';base64,'.base64_encode($photo);
+            }
+        }
+
+        return 'data:image/svg+xml;base64,'.base64_encode(file_get_contents(public_path('assets/static/avatars/default.svg')));
+    }
+
+    public function qrCode(string $uuid)
+    {
+        $this->checkPermission('karyawan.detail');
+        $employee = Karyawan::where('uuid', $uuid)->firstOrFail();
+
+        return response($this->qrPng($employee), 200, ['Content-Type' => 'image/png']);
+    }
+
+    public function downloadQr(Request $request, string $uuid)
+    {
+        $employee = $this->idCardEmployees($request)->where('uuid', $uuid)->firstOrFail(['slug_nama']);
+
+        return response($this->qrExportPng($employee), 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_ATTACHMENT, $this->qrFilename($employee)),
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function qrFilename(Karyawan $employee): string
+    {
+        return 'QR-'.$employee->slug_nama.'.png';
+    }
+
+    private function qrExportPng(Karyawan $employee): string
+    {
+        $url = $employee->idCardUrl();
+        $size = 2048;
+        $quietZoneModules = 4;
+        $symbol = new QrCode(data: $url, errorCorrectionLevel: ErrorCorrectionLevel::High);
+        $moduleCount = (new MatrixFactory)->create($symbol)->getBlockCount();
+        $modulePixels = intdiv($size, $moduleCount + 2 * $quietZoneModules);
+        $margin = intdiv($size - $moduleCount * $modulePixels, 2);
+
+        // Margin mode puts an odd leftover pixel in the quiet zone while keeping the grid at 1:1 scale.
+        $qr = new QrCode(
+            data: $url,
+            errorCorrectionLevel: ErrorCorrectionLevel::High,
+            size: $size - 2 * $margin,
+            margin: $margin,
+            roundBlockSizeMode: RoundBlockSizeMode::Margin,
+            backgroundColor: new Color(255, 255, 255, 127),
+        );
+        return (new PngWriter)->write($qr, options: [PngWriter::WRITER_OPTION_NUMBER_OF_COLORS => null])->getString();
+    }
+
+    private function qrPng(Karyawan $employee): string
+    {
+        return (new PngWriter)->write(new QrCode(data: $employee->idCardUrl(), size: 300, margin: 60))->getString();
     }
 
     public function import(Request $request)
@@ -455,13 +538,8 @@ class KaryawanController extends Controller
     {
         $this->checkPermission('karyawan.detail');
 
-        $request->validate([
-            'selected_nips' => ['required', 'string'],
-        ]);
-
-        $nips = json_decode($request->selected_nips, true);
-
-        if (!is_array($nips) || count($nips) === 0) {
+        $nips = $this->selectedQrNips($request);
+        if ($nips === []) {
             return back()->with('error', 'Pilih minimal satu karyawan untuk export.');
         }
 
@@ -482,92 +560,76 @@ class KaryawanController extends Controller
     public function exportQrCodeZip(Request $request)
     {
         $this->checkPermission('karyawan.detail');
+        $request->validate(['all' => ['sometimes', 'boolean']]);
 
-        $request->validate([
-            'selected_nips' => ['required', 'string'],
-        ]);
-
-        $nips = json_decode($request->selected_nips, true);
-
-        if (!is_array($nips) || count($nips) === 0) {
-            return back()->with('error', 'Pilih minimal satu karyawan untuk export.');
+        if ($request->boolean('all')) {
+            $karyawans = Karyawan::select('id', 'slug_nama')->lazyById();
+        } else {
+            $nips = $this->selectedQrNips($request);
+            if ($nips === []) {
+                return back()->with('error', 'Pilih minimal satu karyawan untuk export.');
+            }
+            $order = array_flip($nips);
+            $karyawans = Karyawan::whereIn('nip', $nips)->get(['nip', 'slug_nama'])
+                ->sortBy(fn (Karyawan $employee) => $order[$employee->nip] ?? count($order));
         }
 
-        $nips = array_values(array_unique($nips));
-
-        $karyawans = Karyawan::whereIn('nip', $nips)
-            ->get()
-            ->sortBy(function ($karyawan) use ($nips) {
-                return array_search($karyawan->nip, $nips);
-            })
-            ->values();
-
-        $tempDir = storage_path('app/temp');
-
-        if (!file_exists($tempDir)) {
-            mkdir($tempDir, 0755, true);
+        if ($karyawans->isEmpty()) {
+            return back()->with('error', 'Data karyawan tidak ditemukan.');
         }
 
-        $zipFileName = 'qrcode-karyawan-' . now()->format('YmdHis') . '.zip';
-        $zipPath = $zipFileName;
-
-        $zip = new ZipArchive();
-
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        $zipPath = @tempnam(sys_get_temp_dir(), 'employee-qr-');
+        if ($zipPath === false) {
             return back()->with('error', 'Gagal membuat file ZIP.');
         }
 
-        foreach ($karyawans as $karyawan) {
-            if (!$karyawan->qr_code) {
-                continue;
+        $zip = new ZipArchive;
+        try {
+            if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+                return back()->with('error', 'Gagal membuat file ZIP.');
             }
 
-            $qrPath = storage_path('app/public/' . $karyawan->qr_code);
-
-            if (!file_exists($qrPath)) {
-                continue;
+            foreach ($karyawans as $employee) {
+                if (! $zip->addFromString($this->qrFilename($employee), $this->qrExportPng($employee))) {
+                    throw new \RuntimeException('Gagal menambahkan QR ke file ZIP.');
+                }
+            }
+            if ($zip->numFiles === 0) {
+                return back()->with('error', 'Data karyawan tidak ditemukan.');
+            }
+            if (! $zip->close()) {
+                throw new \RuntimeException('Gagal menyimpan file ZIP.');
             }
 
-            $imageContent = file_get_contents($qrPath);
-            $image = imagecreatefromstring($imageContent);
+            clearstatcache(true, $zipPath);
+            $response = response()->download($zipPath, 'qrcode-karyawan-'.now()->format('YmdHis').'.zip')
+                ->deleteFileAfterSend(true);
+            $response->headers->set('Content-Type', 'application/zip');
+            $response->headers->set('Cache-Control', 'private, no-store');
 
-            if (!$image) {
-                continue;
+            return $response;
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'Gagal membuat file ZIP.');
+        } finally {
+            if (! isset($response)) {
+                unset($zip);
+                if (is_file($zipPath)) {
+                    unlink($zipPath);
+                }
             }
-
-            $width = imagesx($image);
-            $height = imagesy($image);
-
-            $jpgImage = imagecreatetruecolor($width, $height);
-            $white = imagecolorallocate($jpgImage, 255, 255, 255);
-
-            imagefill($jpgImage, 0, 0, $white);
-            imagecopy($jpgImage, $image, 0, 0, 0, 0, $width, $height);
-
-            ob_start();
-            imagejpeg($jpgImage, null, 95);
-            $jpgContent = ob_get_clean();
-
-            imagedestroy($image);
-            imagedestroy($jpgImage);
-
-            $namaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
-            $fileName = $this->cleanFileName($karyawan->nip . '-' . $namaLengkap) . '.jpg';
-
-            $zip->addFromString($fileName, $jpgContent);
         }
-
-        $zip->close();
-
-        return response()->download($zipPath)->deleteFileAfterSend(true);
     }
 
-    private function cleanFileName($name)
+    private function selectedQrNips(Request $request): array
     {
-        $name = preg_replace('/[^A-Za-z0-9\- ]/', '', $name);
-        $name = preg_replace('/\s+/', '-', $name);
-        $name = preg_replace('/-+/', '-', $name);
+        $data = $request->validate(['selected_nips' => ['required', 'string']]);
+        $nips = json_decode($data['selected_nips'], true);
+        if (! is_array($nips) || ! array_is_list($nips) || collect($nips)->contains(fn ($nip) => ! is_string($nip) && ! is_int($nip))) {
+            return [];
+        }
 
-        return trim($name, '-');
+        return array_values(array_unique(array_map('strval', $nips)));
     }
 }

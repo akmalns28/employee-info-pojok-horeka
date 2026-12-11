@@ -26,7 +26,6 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
 
     private array $seenNips = [];
     private array $seenEmails = [];
-    private array $seenSlugs = [];
 
     public function collection(Collection $rows)
     {
@@ -158,25 +157,6 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
 
             /*
             |--------------------------------------------------------------------------
-            | Cek Duplicate Nama / Slug Dalam Excel
-            |--------------------------------------------------------------------------
-            |
-            | Karena URL ID Card sekarang:
-            |
-            | /id-card/nama-lengkap
-            |
-            */
-
-            if ($slugNama !== '') {
-                if (isset($this->seenSlugs[$slugNama])) {
-                    $rowErrors[] = 'Nama lengkap "' . $namaLengkap . '" menghasilkan URL yang sama dengan baris ' . $this->seenSlugs[$slugNama] . '.';
-                } else {
-                    $this->seenSlugs[$slugNama] = $rowNumber;
-                }
-            }
-
-            /*
-            |--------------------------------------------------------------------------
             | Cek Karyawan Existing Berdasarkan NIP
             |--------------------------------------------------------------------------
             */
@@ -208,7 +188,7 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
             */
 
             try {
-                $organization->resolveImportPosition($data, $existingKaryawan);
+                $organization->importAssignments($data, $existingKaryawan);
             } catch (ValidationException $exception) {
                 $rowErrors = [...$rowErrors, ...collect($exception->errors())->flatten()->all()];
             }
@@ -229,35 +209,6 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
 
                 if (!in_array($statusValue, $allowedStatus, true)) {
                     $rowErrors[] = 'Status tidak valid. Gunakan aktif/nonaktif atau 1/0.';
-                }
-            }
-
-            /*
-            |--------------------------------------------------------------------------
-            | Cek Slug Bentrok Dengan Karyawan Existing
-            |--------------------------------------------------------------------------
-            */
-
-            if ($slugNama !== '') {
-                $slugConflict = Karyawan::query()
-                    ->get()
-                    ->first(function ($item) use ($slugNama, $data) {
-                        /*
-                         * Karyawan dengan NIP yang sama
-                         * boleh mempunyai slug tersebut
-                         * karena merupakan update.
-                         */
-                        if ($item->nip === $data['nip']) {
-                            return false;
-                        }
-
-                        $existingName = trim(($item->nama_depan ?? '') . ' ' . ($item->nama_belakang ?? ''));
-
-                        return Str::slug($existingName) === $slugNama;
-                    });
-
-                if ($slugConflict) {
-                    $rowErrors[] = 'Nama lengkap menghasilkan URL ID Card yang sudah digunakan oleh NIP ' . $slugConflict->nip . '.';
                 }
             }
 
@@ -320,7 +271,7 @@ class KaryawanImportValidator implements ToCollection, WithHeadingRow
                 'email' => $data['email'],
                 'divisi' => $data['divisi'],
                 'posisi' => $data['posisi'],
-                'slug' => $slugNama,
+                'slug' => $existingKaryawan?->slug_nama ?? $slugNama,
                 'action' => $action,
                 'valid' => count($rowErrors) === 0,
                 'errors' => $rowErrors,

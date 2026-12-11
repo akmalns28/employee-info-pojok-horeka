@@ -15,3 +15,169 @@
         "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
         "Noto Color Emoji";
 }
+
+.employee-id-card {
+    --employee-id-card-blue: #24568f;
+    --employee-id-card-green: #1d6a38;
+    --employee-id-card-red: #a12834;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    position: relative;
+    overflow: hidden;
+    border-radius: 1.5rem;
+    background-color: var(--tblr-bg-surface);
+    color: var(--tblr-body-color);
+}
+
+[data-bs-theme="dark"] .employee-id-card {
+    --employee-id-card-blue: #a5cbff;
+    --employee-id-card-green: #9be0af;
+    --employee-id-card-red: #f7a5ab;
+}
+
+.employee-id-card::before {
+    content: "";
+    position: absolute;
+    inset: -8rem auto auto -8rem;
+    width: 20rem;
+    height: 20rem;
+    border-radius: 50%;
+    background-color: rgba(var(--tblr-primary-rgb), .09);
+}
+
+.employee-id-card-profile,
+.employee-id-card-information {
+    position: relative;
+    padding: clamp(1rem, 3vw, 2.25rem);
+}
+
+.employee-id-card-profile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    border-inline-end: 1px solid var(--tblr-border-color);
+    overflow-wrap: anywhere;
+}
+
+.employee-id-card-photo {
+    width: 8.75rem;
+    max-width: 100%;
+    aspect-ratio: 1;
+    margin: 0 auto 1rem;
+    border: 5px solid var(--tblr-bg-surface);
+    border-radius: 50%;
+    background: var(--tblr-bg-surface-secondary) center / cover no-repeat;
+    box-shadow: 0 .75rem 1.5rem rgba(var(--tblr-primary-rgb), .18);
+}
+
+.employee-id-card-name {
+    font-size: clamp(1.3rem, 3vw, 1.55rem);
+    line-height: 1.25;
+    margin: 0 0 .5rem;
+}
+
+.employee-id-card-information {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: center;
+    gap: .75rem 1.25rem;
+}
+
+.employee-id-card-field {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-width: 0;
+    padding: .5rem 0 .75rem;
+    border-bottom: 1px solid var(--tblr-border-color);
+}
+
+.employee-id-card-label {
+    color: var(--tblr-secondary);
+}
+
+.employee-id-card-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.employee-id-card-number,
+.employee-id-card-icon {
+    color: var(--employee-id-card-blue);
+    background-color: rgba(var(--tblr-primary-rgb), .12);
+}
+
+.employee-id-card-number {
+    max-width: 100%;
+    white-space: normal;
+}
+
+.employee-id-card-icon {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+}
+
+.employee-id-card-status {
+    color: var(--employee-id-card-green);
+    background-color: rgba(var(--tblr-success-rgb), .15);
+}
+
+.employee-id-card-inactive {
+    color: var(--employee-id-card-red);
+    background-color: rgba(var(--tblr-danger-rgb), .15);
+}
+
+.employee-id-card-qr {
+    width: 8.25rem;
+    max-width: 100%;
+    height: auto;
+    margin: .75rem auto 0;
+}
+
+@media (max-width: 767.98px) {
+    .employee-id-card {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .employee-id-card-profile {
+        border-inline-end: 0;
+        border-bottom: 1px solid var(--tblr-border-color);
+    }
+}
+
+@media (max-width: 575.98px) {
+    .employee-id-card-information {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.division-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) minmax(6.5rem, 1fr) 6rem;
+    gap: .5rem;
+    align-items: start;
+}
+
+.division-grid > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.division-headings[hidden] {
+    display: none;
+}
+
+@media (max-width: 575.98px) {
+    .division-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .division-headings {
+        display: none;
+    }
+}

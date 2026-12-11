@@ -2,19 +2,20 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Divisi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 abstract class OrganizationController extends Controller
 {
-    protected const PARENT = null;
+    protected function relations(): array
+    {
+        return [];
+    }
 
     public function index(Request $request)
     {
@@ -77,19 +78,11 @@ abstract class OrganizationController extends Controller
 
     private function query(Request $request): Builder
     {
-        $query = (static::MODEL)::query()->withCount(static::CHILDREN);
-        $parent = static::PARENT;
-        if ($parent) {
-            $query->with($parent['relation']);
-            if ($request->filled($parent['field'])) {
-                $query->where($parent['field'], $request->string($parent['field'])->toString());
-            }
-        }
-
-        $search = $request->string('search')->trim()->toString();
+        $query = (static::MODEL)::query()->withCount(static::CHILDREN)->with($this->relations());
+        $search = $request->input('search');
+        $search = is_string($search) ? trim($search) : '';
         if ($search !== '') {
-            $query->where(fn (Builder $items) => $items->whereLike(static::CODE, '%'.$search.'%')
-                ->orWhereLike(static::NAME, '%'.$search.'%'));
+            $query->where(fn (Builder $items) => $this->matchSearch($items, '%'.$search.'%'));
         }
 
         if (in_array($request->query('status'), ['0', '1'], true)) {
@@ -99,62 +92,40 @@ abstract class OrganizationController extends Controller
         return $query;
     }
 
+    protected function matchSearch(Builder $query, string $pattern): void
+    {
+        $query->whereLike(static::CODE, $pattern)->orWhereLike(static::NAME, $pattern);
+    }
+
     private function viewData(): array
     {
-        $parent = static::PARENT;
-        $parents = collect();
-        if ($parent) {
-            $parents = ($parent['model'])::orderBy($parent['name'])
-                ->when($parent['model'] === Divisi::class, fn (Builder $query) => $query->with('departemen'))
-                ->get();
-        }
-
         return [
             'resource' => static::RESOURCE,
             'label' => static::LABEL,
             'codeField' => static::CODE,
             'nameField' => static::NAME,
-            'parent' => $parent,
-            'parents' => $parents,
             'childCount' => static::CHILDREN[0].'_count',
         ];
     }
 
     private function record(string $uuid): Model
     {
-        return (static::MODEL)::where('uuid', $uuid)->firstOrFail();
+        return (static::MODEL)::with($this->relations())->where('uuid', $uuid)->firstOrFail();
     }
 
-    private function save(Request $request, Model $record): void
+    protected function save(Request $request, Model $record): void
     {
-        $parent = static::PARENT;
-        $rules = [
+        $data = $request->validate([
             static::CODE => ['required', 'string', 'max:20'],
             static::NAME => ['required', 'string', 'max:100'],
             'is_active' => ['required', 'boolean'],
-        ];
-        if ($parent) {
-            $parentModel = $parent['model'];
-            $rules[$parent['field']] = ['required', 'uuid', Rule::exists((new $parentModel)->getTable(), 'uuid')];
-        }
-        $data = $request->validate($rules);
-        $data[static::CODE] = strtoupper($data[static::CODE]);
+        ]);
+        $data[static::CODE] = mb_strtoupper($data[static::CODE]);
 
         $duplicates = $record->newQuery()->whereRaw('UPPER('.static::CODE.') = ?', [$data[static::CODE]]);
         if ($record->exists) {
             $duplicates->whereKeyNot($record->getKey());
         }
-        if ($parent) {
-            $field = $parent['field'];
-            $duplicates->where($field, $data[$field]);
-            if ($record->{$field} !== $data[$field]) {
-                $selected = ($parent['model'])::where('uuid', $data[$field])->first();
-                if (! $selected?->is_active || ($selected instanceof Divisi && ! $selected->departemen->is_active)) {
-                    throw ValidationException::withMessages([$field => 'Pilih unit organisasi yang aktif.']);
-                }
-            }
-        }
-
         if ($duplicates->exists()) {
             $this->duplicateCode();
         }

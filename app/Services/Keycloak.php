@@ -123,13 +123,29 @@ class Keycloak
         ];
     }
 
-    public function logoutUrl(string $returnUrl, #[\SensitiveParameter] ?string $idToken = null): string
+    public function logoutUrl(#[\SensitiveParameter] ?string $idToken = null): string
     {
         return $this->endpoint('logout').'?'.http_build_query([
             'client_id' => $this->setting('client_id'),
-            'post_logout_redirect_uri' => $this->secureUrl($returnUrl),
+            'post_logout_redirect_uri' => $this->postLogoutRedirectUri(),
             ...($idToken === null ? [] : ['id_token_hint' => $idToken]),
         ], encoding_type: PHP_QUERY_RFC3986);
+    }
+
+    private function postLogoutRedirectUri(): string
+    {
+        $configured = config('services.keycloak.post_logout_redirect_uri');
+        if (is_string($configured) && $configured !== '') {
+            return $this->secureUrl($configured);
+        }
+
+        $callback = $this->secureUrl(config('services.keycloak.redirect_uri'));
+        $callbackPath = route('keycloak.callback', absolute: false);
+        if (! str_ends_with($callback, $callbackPath)) {
+            throw new RuntimeException('Set KEYCLOAK_POST_LOGOUT_REDIRECT_URI for this callback URL.');
+        }
+
+        return substr($callback, 0, -strlen($callbackPath)).route('login', absolute: false);
     }
 
     public static function validSubject(mixed $subject): bool

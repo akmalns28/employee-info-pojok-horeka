@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Divisi;
 use App\Models\Karyawan;
 use App\Models\Posisi;
 use Illuminate\Database\Eloquent\Builder;
@@ -9,42 +10,68 @@ use Illuminate\Validation\ValidationException;
 
 class EmployeeOrganization
 {
-    public function resolveImportPosition(array $row, ?Karyawan $employee): Posisi
+    public function importAssignments(array $row, ?Karyawan $employee): array
     {
-        $department = $row['departemen'];
-        $division = $row['divisi'];
-        $position = $row['posisi'];
+        return [
+            'uuid_posisi' => $this->resolveImportPosition($row['posisi'], $employee)->uuid,
+            'divisi_uuid' => $this->resolveImportDivision($row['divisi'], $row['departemen'], $employee)->uuid,
+        ];
+    }
 
-        if ($employee && $department === '' && $division === '') {
-            $current = $employee->posisi;
-            if ($position === '' || strcasecmp($position, $current->kode_posisi) === 0 || strcasecmp($position, $current->nama_posisi) === 0) {
-                return $current;
-            }
+    private function resolveImportPosition(string $position, ?Karyawan $employee): Posisi
+    {
+        if ($position === '' && $employee) {
+            return $employee->posisi;
         }
-
         if ($position === '') {
             throw ValidationException::withMessages(['posisi' => 'Posisi wajib diisi.']);
         }
 
-        $query = Posisi::with('divisi.departemen');
-        $this->matchNameOrCode($query, 'nama_posisi', 'kode_posisi', $position);
+        $matches = Posisi::whereRaw('LOWER(kode_posisi) = ?', [mb_strtolower($position)])->limit(2)->get();
+        if ($matches->isEmpty()) {
+            $matches = Posisi::whereRaw('LOWER(nama_posisi) = ?', [mb_strtolower($position)])->limit(2)->get();
+        }
+        if ($matches->count() !== 1) {
+            throw ValidationException::withMessages(['posisi' => 'Posisi tidak ditemukan atau tidak unik. Gunakan kode posisi.']);
+        }
+
+        $selected = $matches->first();
+        if ($selected->uuid !== $employee?->uuid_posisi && ! $selected->is_active) {
+            throw ValidationException::withMessages(['posisi' => 'Pilih posisi yang aktif.']);
+        }
+
+        return $selected;
+    }
+
+    private function resolveImportDivision(string $division, string $department, ?Karyawan $employee): Divisi
+    {
+        if ($division === '' && $department === '' && $employee) {
+            return $employee->divisi;
+        }
+        if ($division === '' && ! $employee) {
+            throw ValidationException::withMessages(['divisi' => 'Divisi wajib diisi untuk karyawan baru.']);
+        }
+
+        $query = Divisi::with('departemen');
         if ($division !== '') {
-            $query->whereHas('divisi', fn (Builder $divisions) => $this->matchNameOrCode($divisions, 'nama_divisi', 'kode_divisi', $division));
+            $this->matchNameOrCode($query, 'nama_divisi', 'kode_divisi', $division);
+        } else {
+            $query->where('uuid', $employee->divisi_uuid);
         }
         if ($department !== '') {
-            $query->whereHas('divisi.departemen', fn (Builder $departments) => $this->matchNameOrCode($departments, 'departemen', 'kode_departemen', $department));
+            $query->whereHas('departemen', fn (Builder $departments) => $this->matchNameOrCode($departments, 'departemen', 'kode_departemen', $department));
         }
 
         $matches = $query->limit(2)->get();
         if ($matches->count() !== 1) {
             throw ValidationException::withMessages([
-                'posisi' => 'Posisi tidak ditemukan atau tidak unik. Gunakan kode departemen, divisi, dan posisi yang sesuai.',
+                'divisi' => 'Divisi tidak ditemukan atau tidak unik. Gunakan kode departemen dan divisi.',
             ]);
         }
 
         $selected = $matches->first();
-        if ($selected->uuid !== $employee?->uuid_posisi && ! $selected->hasActiveHierarchy()) {
-            throw ValidationException::withMessages(['posisi' => 'Pilih posisi, divisi, dan departemen yang aktif.']);
+        if ($selected->uuid !== $employee?->divisi_uuid && (! $selected->is_active || ! $selected->departemen->is_active)) {
+            throw ValidationException::withMessages(['divisi' => 'Pilih divisi dan departemen yang aktif.']);
         }
 
         return $selected;

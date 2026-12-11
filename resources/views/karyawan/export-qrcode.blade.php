@@ -122,7 +122,7 @@
             <input type="hidden" name="selected_nips" value='@json($selectedNips)'>
 
             <button type="submit" class="btn btn-zip">
-                Download JPG ZIP
+                Download PNG ZIP
             </button>
         </form>
     </div>
@@ -131,27 +131,19 @@
 
     <div class="grid">
         @foreach ($karyawans as $karyawan)
-            @php
-                $namaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
-
-                $qrCode = $karyawan->qr_code
-                    ? asset('storage/' . $karyawan->qr_code)
-                    : asset('assets/static/avatars/default.jpg');
-            @endphp
-
             <div class="qr-card">
-                <img src="{{ $qrCode }}" alt="QR Code {{ $karyawan->nip }}" class="qr-image">
+                <img src="{{ route('karyawan.qrCode', $karyawan->uuid) }}" alt="QR Code {{ $karyawan->nip }}" class="qr-image">
 
                 <div class="nip">
                     {{ $karyawan->nip }}
                 </div>
 
                 <div class="nama">
-                    {{ $namaLengkap ?: '-' }}
+                    {{ $karyawan->nama_lengkap ?: '-' }}
                 </div>
 
                 <div class="departemen">
-                    {{ $karyawan->departemen->departemen ?? '-' }}
+                    {{ $karyawan->divisi?->departemen?->departemen ?? '-' }}
                 </div>
             </div>
         @endforeach

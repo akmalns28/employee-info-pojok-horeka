@@ -5,12 +5,8 @@ namespace App\Imports;
 use App\Models\Karyawan;
 use App\Services\EmployeeOrganization;
 use Carbon\Carbon;
-use Endroid\QrCode\QrCode;
-use Endroid\QrCode\Writer\PngWriter;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
@@ -83,7 +79,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                 }
 
                 $karyawan = Karyawan::where('nip', $data['nip'])->first();
-                $posisi = $organization->resolveImportPosition($data, $karyawan);
+                $assignments = $organization->importAssignments($data, $karyawan);
                 if (! $karyawan && $data['no_hp'] === '') {
                     throw ValidationException::withMessages(['no_hp' => 'No HP wajib diisi untuk karyawan baru.']);
                 }
@@ -99,7 +95,7 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                 }
 
                 $payload = [
-                    'uuid_posisi' => $posisi->uuid,
+                    ...$assignments,
                     'nip' => $data['nip'],
                     'nama_depan' => $data['nama_depan'],
                     'nama_belakang' => $data['nama_belakang'] ?: null,
@@ -112,108 +108,11 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                     'status' => $status,
                 ];
 
-                /*
-|--------------------------------------------------------------------------
-| Cari Berdasarkan NIP
-|--------------------------------------------------------------------------
-|
-| NIP tetap digunakan sebagai identifier untuk menentukan apakah
-| data import adalah INSERT atau UPDATE.
-|
-| Tetapi URL QR tidak lagi menggunakan NIP.
-|
-*/
-
                 if ($karyawan) {
-                    /*
-    |--------------------------------------------------------------------------
-    | Simpan Slug Nama Lama
-    |--------------------------------------------------------------------------
-    */
-
-                    $oldNamaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
-
-                    $oldSlug = Str::slug($oldNamaLengkap);
-
-                    $oldQrPath = $karyawan->qr_code;
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Update Data
-    |--------------------------------------------------------------------------
-    */
-
                     $karyawan->update($payload);
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Refresh
-    |--------------------------------------------------------------------------
-    */
-
-                    $karyawan->refresh();
-
-                    $newNamaLengkap = trim(($karyawan->nama_depan ?? '') . ' ' . ($karyawan->nama_belakang ?? ''));
-
-                    $newSlug = Str::slug($newNamaLengkap);
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Regenerate QR Jika Nama Berubah
-    |--------------------------------------------------------------------------
-    */
-
-                    if ($oldSlug !== $newSlug || ! $karyawan->qr_code) {
-                        $qrPath = $this->generateQrImage($newNamaLengkap, $karyawan->uuid);
-
-                        $karyawan->update([
-                            'qr_code' => $qrPath,
-                        ]);
-
-                        if ($oldQrPath && ! Karyawan::where('qr_code', $oldQrPath)->exists()) {
-                            Storage::disk('public')->delete($oldQrPath);
-                        }
-                    }
-
                     $this->updateCount++;
                 } else {
-                    /*
-    |--------------------------------------------------------------------------
-    | Insert Data Baru
-    |--------------------------------------------------------------------------
-    */
-
-                    $newKaryawan = Karyawan::create([
-                        'uuid' => (string) Str::uuid(),
-                        ...$payload,
-                    ]);
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Nama Lengkap
-    |--------------------------------------------------------------------------
-    */
-
-                    $namaLengkap = trim(($newKaryawan->nama_depan ?? '') . ' ' . ($newKaryawan->nama_belakang ?? ''));
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Generate QR Berdasarkan Nama
-    |--------------------------------------------------------------------------
-    */
-
-                    $qrPath = $this->generateQrImage($namaLengkap, $newKaryawan->uuid);
-
-                    /*
-    |--------------------------------------------------------------------------
-    | Update QR
-    |--------------------------------------------------------------------------
-    */
-
-                    $newKaryawan->update([
-                        'qr_code' => $qrPath,
-                    ]);
-
+                    Karyawan::create($payload);
                     $this->insertCount++;
                 }
 
@@ -227,86 +126,5 @@ class KaryawanImport implements ToCollection, WithHeadingRow
                 ];
             }
         }
-    }
-
-    private function generateQrImage(string $namaLengkap, string $employeeUuid): string
-    {
-        /*
-    |--------------------------------------------------------------------------
-    | Folder QR
-    |--------------------------------------------------------------------------
-    */
-
-        $folder = 'qrcode/karyawan/'.$employeeUuid;
-
-        /*
-    |--------------------------------------------------------------------------
-    | Slug Nama Lengkap
-    |--------------------------------------------------------------------------
-    |
-    | Contoh:
-    |
-    | Devia Nur Julianthy
-    |
-    | menjadi:
-    |
-    | devia-nur-julianthy
-    |
-    */
-
-        $slugNama = Str::slug($namaLengkap) ?: $employeeUuid;
-
-        /*
-    |--------------------------------------------------------------------------
-    | Nama File
-    |--------------------------------------------------------------------------
-    */
-
-        $fileName = $slugNama . '.png';
-
-        $filePath = $folder . '/' . $fileName;
-
-        /*
-    |--------------------------------------------------------------------------
-    | Buat Folder Jika Belum Ada
-    |--------------------------------------------------------------------------
-    */
-
-        if (!Storage::disk('public')->exists($folder)) {
-            Storage::disk('public')->makeDirectory($folder);
-        }
-
-        /*
-    |--------------------------------------------------------------------------
-    | URL ID Card
-    |--------------------------------------------------------------------------
-    */
-
-        $idCardUrl = route('karyawan.idCard', [
-            'nama_lengkap' => $slugNama,
-            'employee' => $employeeUuid,
-        ]);
-
-        /*
-    |--------------------------------------------------------------------------
-    | Generate QR
-    |--------------------------------------------------------------------------
-    */
-
-        $qrCode = new QrCode(data: $idCardUrl, size: 300, margin: 10);
-
-        $writer = new PngWriter();
-
-        $result = $writer->write($qrCode);
-
-        /*
-    |--------------------------------------------------------------------------
-    | Simpan QR
-    |--------------------------------------------------------------------------
-    */
-
-        Storage::disk('public')->put($filePath, $result->getString());
-
-        return $filePath;
     }
 }
